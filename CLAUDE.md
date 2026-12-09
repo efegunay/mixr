@@ -5,14 +5,17 @@ output device routing via Core Audio process taps. Personal-use tool for Efe; a 
 SoundSource alternative. Target: macOS 14.2+.
 
 ## Status
-No app code yet. Work goes milestone by milestone (1 skeleton + permission + live app list,
+Milestone 1 (skeleton, permission flow, live app list) is done. Work goes milestone by milestone (1 skeleton + permission + live app list,
 2 per-app volume/mute, 3 per-app output device, 4 robustness). Stop after each milestone and
 wait for Efe to test. Do not add features that are not in the milestone list (no EQ, effects,
 recording).
 
-## Layout (expected; update this section when milestone 1 lands)
+## Layout
 - `Mixr.xcodeproj`, scheme `Mixr`: the app. CI and the pre-commit hook build this exact name.
-- `Mixr/`: app sources, `Info.plist`, entitlements.
+- `Mixr/`: app sources and `Info.plist` (folder-synced group; new files join the target
+  automatically). No entitlements file: no App Sandbox, hardened runtime off, ad-hoc signed.
+  `CoreAudio/` HAL property helpers, `Apps/` process monitor and app resolution,
+  `Permission/` audio capture permission, `UI/` SwiftUI views.
 - `MixrTests/`: unit tests (XCTest or Swift Testing), run by the `Mixr` scheme.
 
 ## Commands
@@ -35,7 +38,8 @@ recording).
   logging or Objective-C messaging on the audio thread.
 - Process taps and aggregate devices: create/destroy them in pairs; a leaked aggregate
   device or tap stays in the system until removed.
-- Permissions: `Info.plist` (`NSAudioCaptureUsageDescription`, `LSUIElement`) and entitlements.
+- Permissions: `Info.plist` (`NSAudioCaptureUsageDescription`, `LSUIElement`). There is no public API for the audio
+  capture permission; `TCCBridge` uses private TCC calls via `dlsym` and must degrade safely.
 
 ## Rules that are easy to get wrong
 - Do not write Core Audio code from memory. Read the current headers or Apple docs
