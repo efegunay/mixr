@@ -137,9 +137,10 @@ final class ProcessTap {
         // The aggregate runs on the output device's clock and rate; the tap follows the device
         // the app plays to (the system default). Sub-tap drift compensation keeps the two in
         // step. ASSUMPTION, not stated in AudioHardware.h: it also resamples when the nominal
-        // rates differ (e.g. 48 kHz tap to a 44.1 kHz output). `GainBox.shortBuffers` counts IO
-        // cycles where the tap delivered fewer frames than the output needed, and is logged, so
-        // a wrong assumption shows up. Compensation is off only when the output is the default
+        // rates differ (e.g. 48 kHz tap to a 44.1 kHz output). The HAL gives the tap the same
+        // frame count as the output either way, so only listening can confirm it: a wrong
+        // assumption sounds ~8% slow and low, or crackles. (`GainBox.shortBuffers` only catches
+        // partial deliveries, not this.) Compensation is off only when the output is the default
         // Bluetooth device at the same rate: tap and output then share one clock and
         // compensation only adds periodic sample insert/drop (crackle, per FineTune).
         let tapRate = tapSampleRate

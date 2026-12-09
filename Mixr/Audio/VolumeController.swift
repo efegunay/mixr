@@ -79,8 +79,8 @@ final class VolumeController {
         }
     }
 
-    /// Logs taps whose input ran short of the output (evidence for the resampling assumption
-    /// in `ProcessTap.createAggregate`). Called from a slow main-thread timer.
+    /// Logs taps whose input delivered fewer frames than the output needed (partial
+    /// deliveries; it does not prove resampling works). Called from a slow main-thread timer.
     func logShortBuffers() {
         for (id, tap) in taps where tap.shortBufferCount > reportedShortBuffers[id, default: 0] {
             reportedShortBuffers[id] = tap.shortBufferCount
