@@ -3,13 +3,15 @@ import Darwin
 import Observation
 import os
 
-/// Per-app volume and mute, kept for the life of the app run (persistence is milestone 4).
+/// Per-app volume, mute and output device, kept for the life of the app run (persistence is milestone 4).
 struct AppVolume: Equatable {
     /// 0...1, where 1 is the app's original level.
     var volume: Float32 = 1
     var isMuted = false
+    /// Output device UID; nil follows the system default output.
+    var outputUID: String?
 
-    var isDefault: Bool { volume >= 1 && !isMuted }
+    var isDefault: Bool { volume >= 1 && !isMuted && outputUID == nil }
     var effectiveGain: Float32 { isMuted ? 0 : volume }
 }
 
@@ -41,14 +43,27 @@ final class VolumeController {
         update(value, for: app)
     }
 
+    /// Routes the app to a device (nil = system default). Builds the new tap and aggregate
+    /// first and only then stops the old ones, so the app is never briefly unmuted on the
+    /// default device during the switch (a few milliseconds may play on both devices).
+    func setOutput(_ uid: String?, for app: AudioApp) {
+        var value = setting(for: app)
+        guard value.outputUID != uid else { return }
+        value.outputUID = uid
+        settings[app.id] = value
+        if taps[app.id] != nil || !value.isDefault {
+            applyTap(for: app)
+        }
+    }
+
     /// Called whenever the list of apps playing audio changes.
     func appsChanged(_ apps: [AudioApp]) {
         let current = Dictionary(uniqueKeysWithValues: apps.map { ($0.id, $0) })
         for (id, tap) in taps {
             if let app = current[id] {
-                // A new helper process started playing: rebuild the tap to include it.
+                // A new helper process started playing: replace the tap with one that includes it.
                 if !Set(app.processObjectIDs).isSubset(of: tap.processObjectIDs) {
-                    removeTap(for: id)
+                    applyTap(for: app)
                 }
             } else if let pid = knownPIDs[id], kill(pid, 0) != 0, errno == ESRCH {
                 // The app quit. A paused app keeps its tap, so resuming is not briefly loud.
@@ -74,11 +89,14 @@ final class VolumeController {
         }
     }
 
+    /// Starts a tap for the app with its current settings, replacing any existing one only
+    /// after the new one runs. On failure the old tap (if any) keeps running.
     private func applyTap(for app: AudioApp) {
-        let tap = ProcessTap(processObjectIDs: app.processObjectIDs, gain: setting(for: app).effectiveGain)
+        let value = setting(for: app)
+        let tap = ProcessTap(processObjectIDs: app.processObjectIDs, outputUID: value.outputUID, gain: value.effectiveGain)
         do {
             try tap.start(name: app.name)
-            taps[app.id] = tap
+            taps.updateValue(tap, forKey: app.id)?.stop()
             errors[app.id] = nil
             logger.notice("Tapping \(app.name, privacy: .public) (\(app.processObjectIDs.count) process objects)")
         } catch {

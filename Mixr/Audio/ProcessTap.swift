@@ -43,8 +43,16 @@ final class ProcessTap {
     private var ioProcID: AudioDeviceIOProcID?
     private var isRunning = false
 
-    init(processObjectIDs: [AudioObjectID], gain: Float32) {
+    /// Output device UID chosen for this app; nil follows the system default output.
+    let outputUID: String?
+    /// UID of the device the aggregate actually plays to (resolved at start).
+    private(set) var resolvedOutputUID: String?
+
+    static let aggregateUIDPrefix = "dev.efegunay.Mixr."
+
+    init(processObjectIDs: [AudioObjectID], outputUID: String?, gain: Float32) {
         self.processObjectIDs = processObjectIDs
+        self.outputUID = outputUID
         self.gain = GainBox(gain: gain)
     }
 
@@ -89,6 +97,7 @@ final class ProcessTap {
 
     private var tapUUID = UUID()
     private var tapChannelCount = 2
+    private var tapSampleRate: Float64 = 0
 
     private func createTap(name: String) throws {
         let description = CATapDescription(stereoMixdownOfProcesses: processObjectIDs)
@@ -105,20 +114,39 @@ final class ProcessTap {
 
         if let format = try? id.tapFormat() {
             tapChannelCount = max(1, Int(format.mChannelsPerFrame))
+            tapSampleRate = format.mSampleRate
             logger.info("Tap format: \(format.mSampleRate) Hz, \(format.mChannelsPerFrame) ch, flags \(format.mFormatFlags)")
         }
     }
 
     private func createAggregate(name: String) throws {
-        let output = try AudioObjectID.defaultOutputDevice()
+        let output: AudioObjectID
+        if let outputUID {
+            guard let device = AudioObjectID.device(withUID: outputUID) else {
+                throw CoreAudioError(status: kAudioHardwareBadDeviceError, operation: "output device \(outputUID) is not connected")
+            }
+            output = device
+        } else {
+            output = try AudioObjectID.defaultOutputDevice()
+        }
         let outputUID = try output.deviceUID()
-        // Bluetooth output and the tap share the Bluetooth clock; drift compensation there only
-        // adds periodic sample insert/drop (FineTune found audible crackle). On for wired/USB.
-        let tapDrift = !output.isBluetoothDevice
+        resolvedOutputUID = outputUID
+
+        // The aggregate runs on the output device's clock and rate. The tap keeps the rate of
+        // the device the app plays to, so when the two differ the HAL must resample the tap:
+        // that is what sub-tap drift compensation does (AudioHardware.h, AudioSubTap). It is
+        // turned off only for a Bluetooth output at the same rate, where both follow the same
+        // clock and compensation just adds periodic sample insert/drop (crackle, per FineTune).
+        let tapRate = tapSampleRate
+        let outputRate = output.nominalSampleRate ?? 0
+        let tapDrift = Self.needsTapDriftCompensation(
+            tapRate: tapRate, outputRate: outputRate, outputIsBluetooth: output.isBluetoothDevice
+        )
+        logger.notice("Routing \(name, privacy: .public) to \(output.name ?? outputUID, privacy: .public): tap \(tapRate) Hz, output \(outputRate) Hz, drift compensation \(tapDrift)")
 
         let description: [String: Any] = [
             kAudioAggregateDeviceNameKey: "Mixr \(name)",
-            kAudioAggregateDeviceUIDKey: "dev.efegunay.Mixr.\(UUID().uuidString)",
+            kAudioAggregateDeviceUIDKey: Self.aggregateUIDPrefix + UUID().uuidString,
             kAudioAggregateDeviceMainSubDeviceKey: outputUID,
             kAudioAggregateDeviceIsPrivateKey: 1,
             kAudioAggregateDeviceIsStackedKey: 0,
@@ -137,6 +165,12 @@ final class ProcessTap {
         if output.inputStreamCount > 0 {
             logger.notice("Output device has input streams; assuming the tap's channels come last in the aggregate input")
         }
+    }
+
+    /// Unknown rates (0) count as equal.
+    nonisolated static func needsTapDriftCompensation(tapRate: Float64, outputRate: Float64, outputIsBluetooth: Bool) -> Bool {
+        let ratesDiffer = tapRate > 0 && outputRate > 0 && abs(tapRate - outputRate) > 0.5
+        return ratesDiffer || !outputIsBluetooth
     }
 
     private func startIO() throws {
