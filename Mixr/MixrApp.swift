@@ -24,6 +24,9 @@ final class AppModel {
 
     init() {
         let volumes = self.volumes
+        // Gate taps on the permission before the first app list arrives.
+        volumes.setTapsAllowed(permission.state.allowsTaps)
+        permission.onStateChange = { state in volumes.setTapsAllowed(state.allowsTaps) }
         monitor.onAppsChanged = { apps in volumes.appsChanged(apps) }
         monitor.start()
         outputs.onChange = { volumes.reconcile() }

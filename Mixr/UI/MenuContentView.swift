@@ -19,7 +19,7 @@ struct MenuContentView: View {
             } else {
                 VStack(alignment: .leading, spacing: 6) {
                     ForEach(model.monitor.apps) { app in
-                        AppRow(app: app, volumes: model.volumes, outputs: model.outputs, canControl: [.granted, .unknown].contains(model.permission.state))
+                        AppRow(app: app, volumes: model.volumes, outputs: model.outputs, canControl: model.permission.state.allowsTaps)
                     }
                 }
             }
