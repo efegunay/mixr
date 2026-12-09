@@ -21,6 +21,7 @@ final class AppModel {
     let monitor = AudioAppMonitor()
     let volumes = VolumeController()
     let outputs = OutputDeviceMonitor()
+    let outputVolume = OutputVolumeController()
 
     init() {
         let volumes = self.volumes
@@ -31,13 +32,19 @@ final class AppModel {
         }
         monitor.onAppsChanged = { apps in volumes.appsChanged(apps) }
         monitor.start()
-        outputs.onChange = { volumes.reconcile() }
+        let outputVolume = self.outputVolume
+        outputs.onChange = {
+            volumes.reconcile()
+            outputVolume.refresh()
+        }
         outputs.start()
+        outputVolume.refresh()
         Timer.scheduledTimer(withTimeInterval: 5, repeats: true) { _ in
             MainActor.assumeIsolated {
                 volumes.pruneQuitApps()
                 volumes.reconcile()
                 volumes.logShortBuffers()
+                outputVolume.refresh()
             }
         }
         // Devices and aggregates can come back reset after sleep: rebuild taps shortly after wake.
