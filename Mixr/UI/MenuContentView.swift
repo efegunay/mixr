@@ -21,7 +21,7 @@ struct MenuContentView: View {
                 .padding(.horizontal, MenuMetrics.outerPadding)
                 .padding(.bottom, 8)
 
-            OutputVolumeSection(output: model.outputVolume)
+            OutputVolumeSection(output: model.outputVolume, outputs: model.outputs)
                 .padding(.horizontal, MenuMetrics.innerPadding)
 
             Divider()

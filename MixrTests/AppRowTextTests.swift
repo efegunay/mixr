@@ -31,3 +31,12 @@ final class AppRowTextTests: XCTestCase {
         XCTAssertEqual(AppRowText.outputTitle(selectedUID: "x", devices: devices, savedName: nil), "Device")
     }
 }
+
+final class BluetoothSettingsTitleTests: XCTestCase {
+    func testTitle() {
+        XCTAssertEqual(BluetoothSettings.buttonTitle(deviceName: "Efe's AirPods Pro"), "AirPods Settings…")
+        XCTAssertEqual(BluetoothSettings.buttonTitle(deviceName: "Efe’s airpods max"), "AirPods Settings…")
+        XCTAssertEqual(BluetoothSettings.buttonTitle(deviceName: "Beats Studio"), "Bluetooth Settings…")
+        XCTAssertEqual(BluetoothSettings.buttonTitle(deviceName: nil), "Bluetooth Settings…")
+    }
+}

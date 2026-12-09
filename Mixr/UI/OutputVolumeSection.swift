@@ -4,6 +4,7 @@ import SwiftUI
 /// system Sound menu. Laid out like an app row so the sliders line up.
 struct OutputVolumeSection: View {
     let output: OutputVolumeController
+    let outputs: OutputDeviceMonitor
 
     var body: some View {
         let volume = output.volume ?? 0
@@ -25,10 +26,7 @@ struct OutputVolumeSection: View {
                     .accessibilityHidden(true)
 
                 VStack(alignment: .leading, spacing: 3) {
-                    Text(deviceName)
-                        .font(.system(size: 13, weight: .medium))
-                        .lineLimit(1)
-                        .truncationMode(.middle)
+                    DefaultOutputMenu(outputs: outputs, title: deviceName)
 
                     HStack(spacing: 6) {
                         Button(action: output.toggleMute) {
@@ -78,7 +76,71 @@ struct OutputVolumeSection: View {
             }
             .padding(.horizontal, MenuMetrics.rowPadding)
             .padding(.vertical, 6)
+
+            if output.isBluetooth {
+                // No public API for AirPods listening modes; send the user to System Settings,
+                // where the device's own settings are.
+                MenuItemButton(title: BluetoothSettings.buttonTitle(deviceName: output.deviceName)) {
+                    BluetoothSettings.open()
+                }
+            }
         }
         .accessibilityElement(children: .contain)
+    }
+}
+
+/// The output device's name as a menu, listing every output with a checkmark on the current one.
+struct DefaultOutputMenu: View {
+    let outputs: OutputDeviceMonitor
+    let title: String
+
+    var body: some View {
+        Menu {
+            Picker(
+                "Sound Output",
+                selection: Binding(
+                    get: { outputs.defaultDevice?.uid ?? "" },
+                    set: { outputs.setDefaultDevice(uid: $0) }
+                )
+            ) {
+                ForEach(outputs.devices) { device in
+                    Text(device.name).tag(device.uid)
+                }
+            }
+            .pickerStyle(.inline)
+            .labelsHidden()
+        } label: {
+            Text(title)
+                .font(.system(size: 13, weight: .medium))
+                .foregroundStyle(.primary)
+                .lineLimit(1)
+                .truncationMode(.middle)
+        }
+        .menuStyle(.button)
+        .buttonStyle(.borderless)
+        .menuIndicator(.visible)
+        .fixedSize()
+        .help("Choose the output device for all sound")
+        .accessibilityLabel("Sound output device")
+        .accessibilityValue(title)
+    }
+}
+
+enum BluetoothSettings {
+    static func buttonTitle(deviceName: String?) -> String {
+        if let deviceName, deviceName.localizedCaseInsensitiveContains("AirPods") {
+            return "AirPods Settings…"
+        }
+        return "Bluetooth Settings…"
+    }
+
+    /// Bluetooth pane of System Settings (macOS 13+ extension ID); the System Settings app if
+    /// the URL does not open.
+    static func open() {
+        if let url = URL(string: "x-apple.systempreferences:com.apple.BluetoothSettings"),
+           NSWorkspace.shared.open(url) {
+            return
+        }
+        NSWorkspace.shared.open(URL(fileURLWithPath: "/System/Applications/System Settings.app"))
     }
 }

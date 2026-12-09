@@ -66,3 +66,18 @@ extension AudioObjectID {
         return AudioObjectIsPropertySettable(self, &address, &settable) == noErr && settable.boolValue
     }
 }
+
+/// Changing the system output device, like picking one in the Sound menu.
+extension AudioObjectID {
+    /// Writes `kAudioHardwarePropertyDefaultOutputDevice` (AudioHardware.h) on the system object.
+    static func setDefaultOutputDevice(_ device: AudioObjectID) throws {
+        var address = AudioObjectID.address(kAudioHardwarePropertyDefaultOutputDevice)
+        var value = device
+        let status = AudioObjectSetPropertyData(
+            AudioObjectID.system, &address, 0, nil, UInt32(MemoryLayout<AudioObjectID>.size), &value
+        )
+        guard status == noErr else {
+            throw CoreAudioError(status: status, operation: "set default output device")
+        }
+    }
+}
