@@ -20,12 +20,14 @@ extension AudioObjectID {
         AudioObjectPropertyAddress(mSelector: selector, mScope: scope, mElement: element)
     }
 
-    /// Reads a fixed-size (POD) property value.
+    /// Reads a fixed-size property value. `T` must be a plain value type (UInt32, pid_t, ...).
     func read<T>(_ selector: AudioObjectPropertySelector, default value: T) throws -> T {
         var address = Self.address(selector)
         var size = UInt32(MemoryLayout<T>.size)
         var result = value
-        let status = AudioObjectGetPropertyData(self, &address, 0, nil, &size, &result)
+        let status = withUnsafeMutableBytes(of: &result) { buffer in
+            AudioObjectGetPropertyData(self, &address, 0, nil, &size, buffer.baseAddress!)
+        }
         guard status == noErr else {
             throw CoreAudioError(status: status, operation: "AudioObjectGetPropertyData(\(selector.fourCC))")
         }
