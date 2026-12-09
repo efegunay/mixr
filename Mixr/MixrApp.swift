@@ -20,11 +20,16 @@ final class AppModel {
     let permission = AudioCapturePermission()
     let monitor = AudioAppMonitor()
     let volumes = VolumeController()
+    let outputs = OutputDeviceMonitor()
 
     init() {
         let volumes = self.volumes
         monitor.onAppsChanged = { apps in volumes.appsChanged(apps) }
         monitor.start()
+        outputs.start()
+        Timer.scheduledTimer(withTimeInterval: 5, repeats: true) { _ in
+            MainActor.assumeIsolated { volumes.logShortBuffers() }
+        }
         // Release taps and aggregate devices before the process exits.
         NotificationCenter.default.addObserver(
             forName: NSApplication.willTerminateNotification, object: nil, queue: .main

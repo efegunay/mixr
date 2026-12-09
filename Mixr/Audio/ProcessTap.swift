@@ -10,8 +10,12 @@ import os
 final class GainBox: @unchecked Sendable {
     let target: UnsafeMutablePointer<Float32>
     let current: UnsafeMutablePointer<Float32>
+    /// Incremented by the IO thread only; read on the main thread for logging.
+    let shortBuffers: UnsafeMutablePointer<Int>
 
     init(gain: Float32) {
+        shortBuffers = .allocate(capacity: 1)
+        shortBuffers.initialize(to: 0)
         target = .allocate(capacity: 1)
         target.initialize(to: gain)
         current = .allocate(capacity: 1)
@@ -21,6 +25,7 @@ final class GainBox: @unchecked Sendable {
     deinit {
         target.deallocate()
         current.deallocate()
+        shortBuffers.deallocate()
     }
 }
 
@@ -43,8 +48,13 @@ final class ProcessTap {
     private var ioProcID: AudioDeviceIOProcID?
     private var isRunning = false
 
-    init(processObjectIDs: [AudioObjectID], gain: Float32) {
+    /// Output device UID chosen for this app; nil follows the system default output.
+    let outputUID: String?
+    static let aggregateUIDPrefix = "dev.efegunay.Mixr."
+
+    init(processObjectIDs: [AudioObjectID], outputUID: String?, gain: Float32) {
         self.processObjectIDs = processObjectIDs
+        self.outputUID = outputUID
         self.gain = GainBox(gain: gain)
     }
 
@@ -89,6 +99,7 @@ final class ProcessTap {
 
     private var tapUUID = UUID()
     private var tapChannelCount = 2
+    private var tapSampleRate: Float64 = 0
 
     private func createTap(name: String) throws {
         let description = CATapDescription(stereoMixdownOfProcesses: processObjectIDs)
@@ -105,20 +116,44 @@ final class ProcessTap {
 
         if let format = try? id.tapFormat() {
             tapChannelCount = max(1, Int(format.mChannelsPerFrame))
+            tapSampleRate = format.mSampleRate
             logger.info("Tap format: \(format.mSampleRate) Hz, \(format.mChannelsPerFrame) ch, flags \(format.mFormatFlags)")
         }
     }
 
     private func createAggregate(name: String) throws {
-        let output = try AudioObjectID.defaultOutputDevice()
+        let output: AudioObjectID
+        if let outputUID {
+            guard let device = AudioObjectID.device(withUID: outputUID) else {
+                throw CoreAudioError(status: kAudioHardwareBadDeviceError, operation: "Finding output device \(outputUID)")
+            }
+            output = device
+        } else {
+            output = try AudioObjectID.defaultOutputDevice()
+        }
         let outputUID = try output.deviceUID()
-        // Bluetooth output and the tap share the Bluetooth clock; drift compensation there only
-        // adds periodic sample insert/drop (FineTune found audible crackle). On for wired/USB.
-        let tapDrift = !output.isBluetoothDevice
+        let defaultUID = (try? AudioObjectID.defaultOutputDevice()).flatMap { try? $0.deviceUID() }
+
+        // The aggregate runs on the output device's clock and rate; the tap follows the device
+        // the app plays to (the system default). Sub-tap drift compensation keeps the two in
+        // step. ASSUMPTION, not stated in AudioHardware.h: it also resamples when the nominal
+        // rates differ (e.g. 48 kHz tap to a 44.1 kHz output). The HAL gives the tap the same
+        // frame count as the output either way, so only listening can confirm it: a wrong
+        // assumption sounds ~8% slow and low, or crackles. (`GainBox.shortBuffers` only catches
+        // partial deliveries, not this.) Compensation is off only when the output is the default
+        // Bluetooth device at the same rate: tap and output then share one clock and
+        // compensation only adds periodic sample insert/drop (crackle, per FineTune).
+        let tapRate = tapSampleRate
+        let outputRate = output.nominalSampleRate ?? 0
+        let tapDrift = Self.needsTapDriftCompensation(
+            tapRate: tapRate, outputRate: outputRate,
+            outputIsBluetooth: output.isBluetoothDevice, outputIsDefault: outputUID == defaultUID
+        )
+        logger.notice("Routing \(name, privacy: .public) to \(output.name ?? outputUID, privacy: .public): tap \(tapRate) Hz, output \(outputRate) Hz, drift compensation \(tapDrift)")
 
         let description: [String: Any] = [
             kAudioAggregateDeviceNameKey: "Mixr \(name)",
-            kAudioAggregateDeviceUIDKey: "dev.efegunay.Mixr.\(UUID().uuidString)",
+            kAudioAggregateDeviceUIDKey: Self.aggregateUIDPrefix + UUID().uuidString,
             kAudioAggregateDeviceMainSubDeviceKey: outputUID,
             kAudioAggregateDeviceIsPrivateKey: 1,
             kAudioAggregateDeviceIsStackedKey: 0,
@@ -138,6 +173,17 @@ final class ProcessTap {
             logger.notice("Output device has input streams; assuming the tap's channels come last in the aggregate input")
         }
     }
+
+    /// Unknown rates (0) count as equal.
+    nonisolated static func needsTapDriftCompensation(
+        tapRate: Float64, outputRate: Float64, outputIsBluetooth: Bool, outputIsDefault: Bool
+    ) -> Bool {
+        let ratesDiffer = tapRate > 0 && outputRate > 0 && abs(tapRate - outputRate) > 0.5
+        return ratesDiffer || !outputIsBluetooth || !outputIsDefault
+    }
+
+    /// IO cycles so far in which the tap delivered fewer frames than the output needed.
+    var shortBufferCount: Int { gain.shortBuffers.pointee }
 
     private func startIO() throws {
         // nil queue: the HAL calls the block directly on its real-time IO thread.
@@ -177,6 +223,7 @@ enum GainRenderer {
         let firstTapChannel = max(0, inputChannelTotal - tapChannels)
         let usableTapChannels = inputChannelTotal - firstTapChannel
 
+        var short = false
         let start = gain.current.pointee
         let end = gain.target.pointee
         gain.current.pointee = end
@@ -206,6 +253,7 @@ enum GainRenderer {
                     continue
                 }
                 let count = min(frames, source.frames)
+                if source.frames < frames { short = true }
                 let step = count > 0 ? (end - start) / Float32(count) : 0
                 var g = start
                 for frame in 0..<count {
@@ -218,6 +266,7 @@ enum GainRenderer {
             }
             outputChannelBase += outChannels
         }
+        if short { gain.shortBuffers.pointee &+= 1 }
     }
 
     private struct Source {

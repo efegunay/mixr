@@ -19,7 +19,7 @@ struct MenuContentView: View {
             } else {
                 VStack(alignment: .leading, spacing: 6) {
                     ForEach(model.monitor.apps) { app in
-                        AppRow(app: app, volumes: model.volumes, canControl: [.granted, .unknown].contains(model.permission.state))
+                        AppRow(app: app, volumes: model.volumes, outputs: model.outputs, canControl: [.granted, .unknown].contains(model.permission.state))
                     }
                 }
             }
@@ -41,6 +41,7 @@ struct MenuContentView: View {
 struct AppRow: View {
     let app: AudioApp
     let volumes: VolumeController
+    let outputs: OutputDeviceMonitor
     let canControl: Bool
 
     var body: some View {
@@ -78,6 +79,8 @@ struct AppRow: View {
                 .controlSize(.small)
             }
             .disabled(!canControl)
+            OutputPicker(app: app, volumes: volumes, outputs: outputs)
+                .disabled(!canControl)
             if let error = volumes.errors[app.id] {
                 Text(error)
                     .font(.caption)
@@ -93,6 +96,41 @@ struct AppRow: View {
             return NSWorkspace.shared.icon(forFile: url.path)
         }
         return NSImage(systemSymbolName: "app", accessibilityDescription: nil) ?? NSImage()
+    }
+}
+
+struct OutputPicker: View {
+    let app: AudioApp
+    let volumes: VolumeController
+    let outputs: OutputDeviceMonitor
+
+    var body: some View {
+        let selected = volumes.setting(for: app).outputUID
+        Picker(
+            selection: Binding(
+                get: { selected ?? "" },
+                set: { volumes.setOutput($0.isEmpty ? nil : $0, for: app) }
+            )
+        ) {
+            Text(defaultLabel).tag("")
+            Divider()
+            ForEach(outputs.devices) { device in
+                Text(device.name).tag(device.uid)
+            }
+            if let selected, !outputs.devices.contains(where: { $0.uid == selected }) {
+                Text("Disconnected device").tag(selected)
+            }
+        } label: {
+            Image(systemName: "hifispeaker")
+        }
+        .pickerStyle(.menu)
+        .controlSize(.small)
+        .help("Output device for \(app.name)")
+    }
+
+    private var defaultLabel: String {
+        if let name = outputs.defaultDevice?.name { return "System Output (\(name))" }
+        return "System Output"
     }
 }
 

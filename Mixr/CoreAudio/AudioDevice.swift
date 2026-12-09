@@ -25,6 +25,10 @@ extension AudioObjectID {
         return transport == kAudioDeviceTransportTypeBluetooth || transport == kAudioDeviceTransportTypeBluetoothLE
     }
 
+    var isAggregateDevice: Bool {
+        ((try? read(kAudioDevicePropertyTransportType, default: UInt32(0))) ?? 0) == kAudioDeviceTransportTypeAggregate
+    }
+
     /// Number of input streams (e.g. a headset microphone) the device has.
     var inputStreamCount: Int {
         var address = Self.address(kAudioDevicePropertyStreams, scope: kAudioObjectPropertyScopeInput)
@@ -36,5 +40,40 @@ extension AudioObjectID {
     /// `kAudioTapPropertyFormat`: the format of the tap's audio inside an aggregate device.
     func tapFormat() throws -> AudioStreamBasicDescription {
         try read(kAudioTapPropertyFormat, default: AudioStreamBasicDescription())
+    }
+}
+
+extension AudioObjectID {
+    /// `kAudioHardwarePropertyDevices`: every audio device on the system.
+    static func allDevices() throws -> [AudioObjectID] {
+        try AudioObjectID.system.readArray(kAudioHardwarePropertyDevices, element: AudioObjectID(kAudioObjectUnknown))
+    }
+
+    /// `kAudioObjectPropertyName` (CFString, caller releases).
+    var name: String? { try? readString(kAudioObjectPropertyName) }
+
+    /// Number of output streams; zero for input-only devices.
+    var outputStreamCount: Int {
+        var address = Self.address(kAudioDevicePropertyStreams, scope: kAudioObjectPropertyScopeOutput)
+        var size: UInt32 = 0
+        guard AudioObjectGetPropertyDataSize(self, &address, 0, nil, &size) == noErr else { return 0 }
+        return Int(size) / MemoryLayout<AudioStreamID>.size
+    }
+
+    /// `kAudioDevicePropertyNominalSampleRate` (Float64).
+    var nominalSampleRate: Float64? { try? read(kAudioDevicePropertyNominalSampleRate, default: Float64(0)) }
+
+    /// `kAudioHardwarePropertyTranslateUIDToDevice`: the device with this UID, or nil if it is gone.
+    static func device(withUID uid: String) -> AudioObjectID? {
+        var address = AudioObjectID.address(kAudioHardwarePropertyTranslateUIDToDevice)
+        var cfUID = uid as CFString
+        var device = AudioObjectID(kAudioObjectUnknown)
+        var size = UInt32(MemoryLayout<AudioObjectID>.size)
+        let status = withUnsafeMutablePointer(to: &cfUID) { qualifier in
+            AudioObjectGetPropertyData(
+                AudioObjectID.system, &address, UInt32(MemoryLayout<CFString>.size), qualifier, &size, &device
+            )
+        }
+        return status == noErr && device != kAudioObjectUnknown ? device : nil
     }
 }
