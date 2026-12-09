@@ -50,6 +50,9 @@ final class ProcessTap {
 
     /// Output device UID chosen for this app; nil follows the system default output.
     let outputUID: String?
+    /// UID of the device the aggregate actually plays to, set once started.
+    private(set) var playingToUID: String?
+
     static let aggregateUIDPrefix = "dev.efegunay.Mixr."
 
     init(processObjectIDs: [AudioObjectID], outputUID: String?, gain: Float32) {
@@ -132,6 +135,7 @@ final class ProcessTap {
             output = try AudioObjectID.defaultOutputDevice()
         }
         let outputUID = try output.deviceUID()
+        playingToUID = outputUID
         let defaultUID = (try? AudioObjectID.defaultOutputDevice()).flatMap { try? $0.deviceUID() }
 
         // The aggregate runs on the output device's clock and rate; the tap follows the device

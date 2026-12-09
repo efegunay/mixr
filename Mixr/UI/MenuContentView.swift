@@ -105,11 +105,15 @@ struct OutputPicker: View {
     let outputs: OutputDeviceMonitor
 
     var body: some View {
-        let selected = volumes.setting(for: app).outputUID
+        let setting = volumes.setting(for: app)
+        let selected = setting.outputUID
         Picker(
             selection: Binding(
                 get: { selected ?? "" },
-                set: { volumes.setOutput($0.isEmpty ? nil : $0, for: app) }
+                set: { uid in
+                    let name = outputs.devices.first { $0.uid == uid }?.name
+                    volumes.setOutput(uid.isEmpty ? nil : uid, name: name, for: app)
+                }
             )
         ) {
             Text(defaultLabel).tag("")
@@ -118,7 +122,7 @@ struct OutputPicker: View {
                 Text(device.name).tag(device.uid)
             }
             if let selected, !outputs.devices.contains(where: { $0.uid == selected }) {
-                Text("Disconnected device").tag(selected)
+                Text("\(setting.outputName ?? "Device") (disconnected, using System Output)").tag(selected)
             }
         } label: {
             Image(systemName: "hifispeaker")

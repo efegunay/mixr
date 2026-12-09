@@ -3,13 +3,16 @@ import Darwin
 import Observation
 import os
 
-/// Per-app volume, mute and output device, kept for the life of the app run (persistence is milestone 4).
-struct AppVolume: Equatable {
+/// Per-app volume, mute and output device. Saved by bundle ID (`SettingsStore`).
+struct AppVolume: Equatable, Codable {
     /// 0...1, where 1 is the app's original level.
     var volume: Float32 = 1
     var isMuted = false
-    /// Output device UID; nil follows the system default output.
+    /// Output device UID; nil follows the system default output. Kept while the device is
+    /// disconnected, so the app goes back to it when it returns.
     var outputUID: String?
+    /// Last known name of `outputUID`, for the picker while the device is disconnected.
+    var outputName: String?
 
     var isDefault: Bool { volume >= 1 && !isMuted && outputUID == nil }
     var effectiveGain: Float32 { isMuted ? 0 : volume }
@@ -26,6 +29,14 @@ final class VolumeController {
     @ObservationIgnored private var taps: [String: ProcessTap] = [:]
     @ObservationIgnored private var knownPIDs: [String: pid_t] = [:]
     @ObservationIgnored private var reportedShortBuffers: [String: Int] = [:]
+    /// The app each tap was built for, to rebuild it after device changes or wake.
+    @ObservationIgnored private var tappedApps: [String: AudioApp] = [:]
+    @ObservationIgnored private let store: SettingsStore
+
+    init(store: SettingsStore = SettingsStore()) {
+        self.store = store
+        settings = store.load()
+    }
     @ObservationIgnored private let logger = Logger(subsystem: "dev.efegunay.Mixr", category: "VolumeController")
 
     func setting(for app: AudioApp) -> AppVolume {
@@ -47,12 +58,14 @@ final class VolumeController {
     /// Routes the app to a device (nil = system default). Builds the new tap and aggregate
     /// first and only then stops the old ones, so the app is never briefly unmuted on the
     /// default device during the switch (a few milliseconds may play on both devices).
-    func setOutput(_ uid: String?, for app: AudioApp) {
+    func setOutput(_ uid: String?, name: String?, for app: AudioApp) {
         let previous = setting(for: app)
         guard previous.outputUID != uid else { return }
         var value = previous
         value.outputUID = uid
+        value.outputName = uid == nil ? nil : name
         settings[app.id] = value
+        defer { store.save(settings) }
         if taps[app.id] != nil || !value.isDefault, !applyTap(for: app) {
             // Keep the picker truthful: the old tap (if any) still plays to the old device.
             settings[app.id] = previous
@@ -79,6 +92,42 @@ final class VolumeController {
         }
     }
 
+    /// Device list or default output changed: move every tap whose target device changed.
+    /// An app routed to a disconnected device plays on the system output until it returns.
+    func outputsChanged() {
+        for (id, tap) in taps {
+            guard let app = tappedApps[id] else { continue }
+            let target = Self.targetDeviceUID(for: setting(for: app))
+            if tap.playingToUID != target {
+                logger.notice("Re-routing \(app.name, privacy: .public): \(tap.playingToUID ?? "none", privacy: .public) → \(target ?? "none", privacy: .public)")
+                applyTap(for: app)
+            }
+        }
+    }
+
+    /// After sleep the HAL may have reset devices; rebuild every tap.
+    func rebuildAll() {
+        for app in tappedApps.values where taps[app.id] != nil {
+            applyTap(for: app)
+        }
+    }
+
+    /// Releases taps of apps that quit while not in the playing list (paused, then quit).
+    func pruneQuitApps() {
+        for id in Array(taps.keys) {
+            if let pid = knownPIDs[id], kill(pid, 0) != 0, errno == ESRCH {
+                removeTap(for: id)
+            }
+        }
+    }
+
+    /// The device a tap should play to now: the chosen device if connected, else the
+    /// system default output.
+    static func targetDeviceUID(for value: AppVolume) -> String? {
+        if let uid = value.outputUID, AudioObjectID.device(withUID: uid) != nil { return uid }
+        return (try? AudioObjectID.defaultOutputDevice()).flatMap { try? $0.deviceUID() }
+    }
+
     /// Logs taps whose input delivered fewer frames than the output needed (partial
     /// deliveries; it does not prove resampling works). Called from a slow main-thread timer.
     func logShortBuffers() {
@@ -94,6 +143,7 @@ final class VolumeController {
 
     private func update(_ value: AppVolume, for app: AudioApp) {
         settings[app.id] = value
+        store.save(settings)
         if let tap = taps[app.id] {
             tap.setGain(value.effectiveGain)
         } else if !value.isDefault {
@@ -106,10 +156,13 @@ final class VolumeController {
     @discardableResult
     private func applyTap(for app: AudioApp) -> Bool {
         let value = setting(for: app)
-        let tap = ProcessTap(processObjectIDs: app.processObjectIDs, outputUID: value.outputUID, gain: value.effectiveGain)
+        // A disconnected chosen device falls back to the system output (nil).
+        let connected = value.outputUID.flatMap { AudioObjectID.device(withUID: $0) != nil ? $0 : nil }
+        let tap = ProcessTap(processObjectIDs: app.processObjectIDs, outputUID: connected, gain: value.effectiveGain)
         do {
             try tap.start(name: app.name)
             taps.updateValue(tap, forKey: app.id)?.stop()
+            tappedApps[app.id] = app
             errors[app.id] = nil
             logger.notice("Tapping \(app.name, privacy: .public) (\(app.processObjectIDs.count) process objects)")
             return true
@@ -123,5 +176,6 @@ final class VolumeController {
     private func removeTap(for id: String) {
         taps.removeValue(forKey: id)?.stop()
         reportedShortBuffers[id] = nil
+        tappedApps[id] = nil
     }
 }
