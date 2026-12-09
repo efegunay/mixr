@@ -61,4 +61,16 @@ final class OutputDeviceMonitor {
         if newDefault != defaultDevice { defaultDevice = newDefault }
         onChange?()
     }
+
+    /// Makes the device with this UID the system output. Apps that follow the system output
+    /// move with it through the usual `onChange` -> reconcile path.
+    func setDefaultDevice(uid: String) {
+        guard uid != defaultDevice?.uid, let device = AudioObjectID.device(withUID: uid) else { return }
+        do {
+            try AudioObjectID.setDefaultOutputDevice(device)
+        } catch {
+            logger.error("\(String(describing: error), privacy: .public)")
+        }
+        refresh()
+    }
 }
