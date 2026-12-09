@@ -1,190 +1,201 @@
 import SwiftUI
 
+/// The menu bar window, laid out like a Control Center module: a bold header, an optional
+/// permission card, the app list (scrolls once it is taller than `maxListHeight`) and a
+/// menu-style footer.
 struct MenuContentView: View {
     let model: AppModel
 
+    /// About six app rows; past this the list scrolls instead of growing off screen.
+    private let maxListHeight: CGFloat = 372
+    @State private var listHeight: CGFloat = 0
+
     var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            Text("Mixr").font(.headline)
+        VStack(alignment: .leading, spacing: 0) {
+            header
+                .padding(.horizontal, MenuMetrics.outerPadding)
+                .padding(.top, 12)
+                .padding(.bottom, 8)
 
             PermissionBanner(permission: model.permission)
+                .padding(.horizontal, MenuMetrics.outerPadding)
+                .padding(.bottom, 8)
+
+            OutputVolumeSection(output: model.outputVolume)
+                .padding(.horizontal, MenuMetrics.innerPadding)
 
             Divider()
+                .padding(.horizontal, MenuMetrics.outerPadding)
+                .padding(.vertical, 6)
 
             if model.monitor.apps.isEmpty {
-                Text("No apps are playing audio.")
-                    .foregroundStyle(.secondary)
-                    .frame(maxWidth: .infinity, alignment: .center)
-                    .padding(.vertical, 12)
+                EmptyAppsView()
+                    .padding(.horizontal, MenuMetrics.outerPadding)
             } else {
-                VStack(alignment: .leading, spacing: 6) {
-                    ForEach(model.monitor.apps) { app in
-                        AppRow(app: app, volumes: model.volumes, outputs: model.outputs, canControl: model.permission.state.allowsTaps)
-                    }
-                }
+                SectionLabel("Apps")
+                    .padding(.horizontal, MenuMetrics.outerPadding)
+                    .padding(.bottom, 2)
+                appList
             }
 
             Divider()
+                .padding(.horizontal, MenuMetrics.outerPadding)
+                .padding(.vertical, 6)
 
+            MenuItemButton(title: "Quit Mixr", shortcut: "⌘Q") {
+                NSApplication.shared.terminate(nil)
+            }
+            .keyboardShortcut("q")
+            .padding(.horizontal, MenuMetrics.innerPadding)
+            .padding(.bottom, 6)
+        }
+        .frame(width: 340)
+        .onAppear {
+            model.permission.refresh()
+            model.outputVolume.refresh()
+        }
+    }
+
+    private var header: some View {
+        HStack(alignment: .firstTextBaseline) {
+            Text("Mixr")
+                .font(.system(size: 13, weight: .semibold))
+                .accessibilityAddTraits(.isHeader)
+            Spacer()
+            if !model.monitor.apps.isEmpty {
+                Text(model.monitor.apps.count == 1 ? "1 app" : "\(model.monitor.apps.count) apps")
+                    .font(.system(size: 11))
+                    .foregroundStyle(.secondary)
+            }
+        }
+    }
+
+    private var appList: some View {
+        ScrollView(.vertical) {
+            VStack(spacing: 2) {
+                ForEach(model.monitor.apps) { app in
+                    AppRow(
+                        app: app,
+                        volumes: model.volumes,
+                        outputs: model.outputs,
+                        canControl: model.permission.state.allowsTaps
+                    )
+                }
+            }
+            .padding(.horizontal, MenuMetrics.innerPadding)
+            .onGeometryChange(for: CGFloat.self) { proxy in
+                proxy.size.height
+            } action: { height in
+                listHeight = height
+            }
+        }
+        .scrollBounceBehavior(.basedOnSize)
+        .scrollIndicators(listHeight > maxListHeight ? .automatic : .never)
+        .frame(height: min(listHeight, maxListHeight))
+    }
+}
+
+/// Shared spacing, so the header, rows and footer line up.
+enum MenuMetrics {
+    /// Text and controls inset from the window edge.
+    static let outerPadding: CGFloat = 14
+    /// Rows with a hover highlight sit closer to the edge; their own padding makes up the rest.
+    static let innerPadding: CGFloat = 6
+    static let cornerRadius: CGFloat = 8
+    static var rowPadding: CGFloat { outerPadding - innerPadding }
+}
+
+/// Small grey heading, like "Output" in Control Center's Sound module.
+struct SectionLabel: View {
+    let title: String
+
+    init(_ title: String) { self.title = title }
+
+    var body: some View {
+        Text(title)
+            .font(.system(size: 11, weight: .semibold))
+            .foregroundStyle(.secondary)
+            .accessibilityAddTraits(.isHeader)
+    }
+}
+
+struct EmptyAppsView: View {
+    var body: some View {
+        VStack(spacing: 6) {
+            Image(systemName: "speaker.zzz")
+                .font(.system(size: 26, weight: .regular))
+                .foregroundStyle(.tertiary)
+            Text("No Apps Playing Audio")
+                .font(.system(size: 13, weight: .medium))
+            Text("Apps appear here while they play sound.")
+                .font(.system(size: 11))
+                .foregroundStyle(.secondary)
+        }
+        .frame(maxWidth: .infinity)
+        .padding(.vertical, 18)
+        .accessibilityElement(children: .combine)
+    }
+}
+
+/// A full-width row that looks like a menu item: highlighted on hover, shortcut on the right.
+struct MenuItemButton: View {
+    let title: String
+    var shortcut: String?
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
             HStack {
+                Text(title)
                 Spacer()
-                Button("Quit Mixr") { NSApplication.shared.terminate(nil) }
-                    .keyboardShortcut("q")
-            }
-        }
-        .padding(12)
-        .frame(width: 320)
-        .onAppear { model.permission.refresh() }
-    }
-}
-
-struct AppRow: View {
-    let app: AudioApp
-    let volumes: VolumeController
-    let outputs: OutputDeviceMonitor
-    let canControl: Bool
-
-    var body: some View {
-        let setting = volumes.setting(for: app)
-        VStack(alignment: .leading, spacing: 4) {
-            HStack(spacing: 8) {
-                Image(nsImage: icon)
-                    .resizable()
-                    .frame(width: 20, height: 20)
-                Text(app.name)
-                    .lineLimit(1)
-                    .truncationMode(.tail)
-                Spacer()
-                Text("\(Int((setting.volume * 100).rounded()))%")
-                    .monospacedDigit()
-                    .foregroundStyle(.secondary)
-            }
-            HStack(spacing: 6) {
-                Button {
-                    volumes.toggleMute(for: app)
-                } label: {
-                    Image(systemName: setting.isMuted ? "speaker.slash.fill" : "speaker.wave.2.fill")
-                        .frame(width: 18)
+                if let shortcut {
+                    Text(shortcut)
+                        .foregroundStyle(.secondary)
+                        .accessibilityHidden(true)
                 }
-                .buttonStyle(.borderless)
-                .help(setting.isMuted ? "Unmute" : "Mute")
-
-                Slider(
-                    value: Binding(
-                        get: { Double(setting.volume) },
-                        set: { volumes.setVolume(Float32($0), for: app) }
-                    ),
-                    in: 0...1
-                )
-                .controlSize(.small)
             }
-            .disabled(!canControl)
-            OutputPicker(app: app, volumes: volumes, outputs: outputs)
-                .disabled(!canControl)
-            if volumes.isSavedSettingPending(for: app) {
-                Text("Saved setting not applied: playing at 100%. Change it here to apply it.")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-            }
-            if let error = volumes.errors[app.id] {
-                Text(error)
-                    .font(.caption)
-                    .foregroundStyle(.red)
-                    .lineLimit(2)
-            }
+            .font(.system(size: 13))
+            .padding(.horizontal, MenuMetrics.rowPadding)
+            .padding(.vertical, 4)
+            .contentShape(Rectangle())
         }
-        .help(canControl ? (app.bundleID ?? app.name) : "Allow System Audio Recording to change this app's volume.")
-    }
-
-    private var icon: NSImage {
-        if let url = app.bundleURL {
-            return NSWorkspace.shared.icon(forFile: url.path)
-        }
-        return NSImage(systemSymbolName: "app", accessibilityDescription: nil) ?? NSImage()
+        .buttonStyle(HoverHighlightButtonStyle())
     }
 }
 
-struct OutputPicker: View {
-    let app: AudioApp
-    let volumes: VolumeController
-    let outputs: OutputDeviceMonitor
-
-    var body: some View {
-        let setting = volumes.setting(for: app)
-        let selected = setting.outputUID
-        Picker(
-            selection: Binding(
-                get: { selected ?? "" },
-                set: { uid in
-                    let name = outputs.devices.first { $0.uid == uid }?.name
-                    volumes.setOutput(uid.isEmpty ? nil : uid, name: name, for: app)
-                }
-            )
-        ) {
-            Text(defaultLabel).tag("")
-            Divider()
-            ForEach(outputs.devices) { device in
-                Text(device.name).tag(device.uid)
-            }
-            if let selected, !outputs.devices.contains(where: { $0.uid == selected }) {
-                Text("\(setting.outputName ?? "Device") (disconnected, using System Output)").tag(selected)
-            }
-        } label: {
-            Image(systemName: "hifispeaker")
+/// Menu-item look: a rounded highlight under the pointer, a slightly stronger one while pressed.
+struct HoverHighlightButtonStyle: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        HoverHighlight(isPressed: configuration.isPressed) {
+            configuration.label
         }
-        .pickerStyle(.menu)
-        .controlSize(.small)
-        .help("Output device for \(app.name)")
-    }
-
-    private var defaultLabel: String {
-        if let name = outputs.defaultDevice?.name { return "System Output (\(name))" }
-        return "System Output"
     }
 }
 
-struct PermissionBanner: View {
-    let permission: AudioCapturePermission
+struct HoverHighlight<Content: View>: View {
+    let isPressed: Bool
+    let content: Content
+    @State private var isHovering = false
+    @Environment(\.isEnabled) private var isEnabled
 
-    var body: some View {
-        switch permission.state {
-        case .granted:
-            EmptyView()
-        case .notDetermined:
-            banner(
-                symbol: "waveform.badge.exclamationmark",
-                text: "Mixr needs System Audio Recording permission to change each app's volume.",
-                button: permission.isRequesting ? "Waiting…" : "Allow Access",
-                action: permission.request
-            )
-        case .denied:
-            banner(
-                symbol: "xmark.octagon",
-                text: "System Audio Recording is turned off for Mixr. Turn it on in System Settings → Privacy & Security → Screen & System Audio Recording, then reopen this menu.",
-                button: "Open System Settings",
-                action: permission.openSystemSettings
-            )
-        case .unknown:
-            banner(
-                symbol: "questionmark.circle",
-                text: "Mixr can't read the System Audio Recording permission. Check that Mixr is allowed in System Settings → Privacy & Security → Screen & System Audio Recording. Until then, saved settings apply only to apps you change here.",
-                button: "Open System Settings",
-                action: permission.openSystemSettings
-            )
-        }
+    init(isPressed: Bool = false, @ViewBuilder content: () -> Content) {
+        self.isPressed = isPressed
+        self.content = content()
     }
 
-    private func banner(symbol: String, text: String, button: String, action: @escaping () -> Void) -> some View {
-        VStack(alignment: .leading, spacing: 8) {
-            HStack(alignment: .top, spacing: 8) {
-                Image(systemName: symbol).foregroundStyle(.orange)
-                Text(text).fixedSize(horizontal: false, vertical: true)
-            }
-            Button(button, action: action)
-                .disabled(permission.state == .notDetermined && permission.isRequesting)
-        }
-        .font(.callout)
-        .padding(10)
-        .background(.orange.opacity(0.12), in: RoundedRectangle(cornerRadius: 8))
+    var body: some View {
+        content
+            .background(
+                RoundedRectangle(cornerRadius: MenuMetrics.cornerRadius, style: .continuous)
+                    .fill(Color.primary.opacity(highlightOpacity))
+            )
+            .onHover { isHovering = $0 }
+            .animation(.easeOut(duration: 0.12), value: isHovering)
+    }
+
+    private var highlightOpacity: Double {
+        guard isEnabled else { return 0 }
+        if isPressed { return 0.12 }
+        return isHovering ? 0.07 : 0
     }
 }
