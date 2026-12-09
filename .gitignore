@@ -1,5 +1,3 @@
 .DS_Store
-.claude/allow-test-edits
-.claude/settings.local.json
 build/
 xcuserdata/
