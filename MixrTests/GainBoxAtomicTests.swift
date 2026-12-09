@@ -25,16 +25,13 @@ final class GainBoxAtomicTests: XCTestCase {
         let gain = GainBox(gain: 0)
         let written: Set<Float32> = [0, 0.125, 0.5, 1]
         let values = Array(written)
-        var unexpected = 0
-        DispatchQueue.concurrentPerform(iterations: 2) { worker in
-            if worker == 0 {
-                for i in 0..<200_000 { gain.storeTarget(values[i % values.count]) }
-            } else {
-                var bad = 0
-                for _ in 0..<200_000 where !written.contains(gain.loadTarget()) { bad += 1 }
-                unexpected = bad
-            }
+        let writer = DispatchGroup()
+        DispatchQueue.global().async(group: writer) {
+            for i in 0..<200_000 { gain.storeTarget(values[i % values.count]) }
         }
+        var unexpected = 0
+        for _ in 0..<200_000 where !written.contains(gain.loadTarget()) { unexpected += 1 }
+        writer.wait()
         XCTAssertEqual(unexpected, 0)
     }
 
