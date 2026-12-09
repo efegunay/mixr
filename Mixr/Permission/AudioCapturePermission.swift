@@ -44,7 +44,7 @@ final class AudioCapturePermission {
         // The request callback may never come if the prompt is not shown; any answered state ends it.
         if newState != .notDetermined { isRequesting = false }
         if newState != state {
-            logger.info("Audio capture permission: \(String(describing: newState))")
+            logger.notice("Audio capture permission: \(String(describing: newState), privacy: .public)")
             state = newState
         }
     }

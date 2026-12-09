@@ -29,12 +29,13 @@ final class AudioAppMonitor {
     @ObservationIgnored private var processListListener: AudioObjectPropertyListenerBlock?
     @ObservationIgnored private var processListeners: [AudioObjectID: AudioObjectPropertyListenerBlock] = [:]
     @ObservationIgnored private var refreshScheduled = false
+    @ObservationIgnored private var safetyTimer: Timer?
     @ObservationIgnored private let ownPID = ProcessInfo.processInfo.processIdentifier
 
     func start() {
         guard processListListener == nil else { return }
         let listener: AudioObjectPropertyListenerBlock = { [weak self] _, _ in
-            MainActor.assumeIsolated { self?.scheduleRefresh() }
+            MainActor.assumeIsolated { self?.scheduleRefresh(reason: "process list changed") }
         }
         var address = AudioObjectID.address(kAudioHardwarePropertyProcessObjectList)
         let status = AudioObjectAddPropertyListenerBlock(.system, &address, .main, listener)
@@ -44,9 +45,28 @@ final class AudioAppMonitor {
             logger.error("Process list listener failed: \(status)")
         }
         refresh()
+        startSafetyRefresh()
+    }
+
+    /// Safety net: re-reads the process list every few seconds in case a HAL notification is
+    /// missed. Logs when it finds a change the listeners did not report, so that case is visible.
+    private func startSafetyRefresh() {
+        safetyTimer = Timer.scheduledTimer(withTimeInterval: 2, repeats: true) { [weak self] _ in
+            MainActor.assumeIsolated {
+                guard let self else { return }
+                let before = self.apps
+                self.refresh()
+                if self.apps != before {
+                    self.logger.notice("Safety refresh found a change the listeners missed")
+                }
+            }
+        }
+        safetyTimer?.tolerance = 0.5
     }
 
     func stop() {
+        safetyTimer?.invalidate()
+        safetyTimer = nil
         if let listener = processListListener {
             var address = AudioObjectID.address(kAudioHardwarePropertyProcessObjectList)
             AudioObjectRemovePropertyListenerBlock(.system, &address, .main, listener)
@@ -55,7 +75,8 @@ final class AudioAppMonitor {
         for objectID in Array(processListeners.keys) { removeListener(from: objectID) }
     }
 
-    private func scheduleRefresh() {
+    private func scheduleRefresh(reason: String) {
+        logger.notice("HAL notification: \(reason, privacy: .public)")
         guard !refreshScheduled else { return }
         refreshScheduled = true
         // Short delay so a burst of HAL notifications (helpers starting together) is one refresh.
@@ -84,7 +105,7 @@ final class AudioAppMonitor {
             guard let pid = objectID.processPID, pid != ownPID, objectID.processIsRunningOutput else { continue }
             let coreAudioBundleID = objectID.processBundleID
             guard let resolved = AppResolver.resolve(pid: pid, coreAudioBundleID: coreAudioBundleID) else {
-                logger.notice("No app found for audio process \(pid) (\(coreAudioBundleID ?? "no bundle ID", privacy: .public))")
+                logger.debug("No app found for audio process \(pid) (\(coreAudioBundleID ?? "no bundle ID", privacy: .public))")
                 continue
             }
             guard resolved.pid != ownPID else { continue }
@@ -120,7 +141,7 @@ final class AudioAppMonitor {
         }
         for objectID in current where processListeners[objectID] == nil {
             let listener: AudioObjectPropertyListenerBlock = { [weak self] _, _ in
-                MainActor.assumeIsolated { self?.scheduleRefresh() }
+                MainActor.assumeIsolated { self?.scheduleRefresh(reason: "output state of process object \(objectID) changed") }
             }
             var address = AudioObjectID.address(kAudioProcessPropertyIsRunningOutput)
             if AudioObjectAddPropertyListenerBlock(objectID, &address, .main, listener) == noErr {
