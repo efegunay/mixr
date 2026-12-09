@@ -15,7 +15,15 @@ struct AppVolume: Equatable, Codable {
     var outputName: String?
 
     var isDefault: Bool { volume >= 1 && !isMuted && outputUID == nil }
-    var effectiveGain: Float32 { isMuted ? 0 : volume }
+    var effectiveGain: Float32 { isMuted ? 0 : Self.clampedVolume(volume) }
+
+    /// The one rule for volume values from any source (slider, saved JSON): 0...1, and a value
+    /// that is not a number (NaN, infinity) falls back to 1, the app's own level, which can be
+    /// neither louder than the app nor silent.
+    static func clampedVolume(_ value: Float32) -> Float32 {
+        guard value.isFinite else { return 1 }
+        return min(1, max(0, value))
+    }
 }
 
 /// Owns one `ProcessTap` per app the user has changed. An app is only tapped once its volume,
@@ -49,7 +57,7 @@ final class VolumeController {
 
     func setVolume(_ volume: Float32, for app: AudioApp) {
         var value = setting(for: app)
-        value.volume = min(1, max(0, volume))
+        value.volume = AppVolume.clampedVolume(volume)
         update(value, for: app)
     }
 
