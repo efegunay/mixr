@@ -76,8 +76,9 @@ final class AudioCapturePermission {
                 MainActor.assumeIsolated {
                     guard let self else { return }
                     self.isRequesting = false
+                    // No immediate re-read: TCC may still report "not determined" for a moment,
+                    // which would tear the just-allowed taps down again. The timer re-reads it.
                     self.setState(granted ? .granted : .denied)
-                    self.refresh()
                 }
             }
         }
