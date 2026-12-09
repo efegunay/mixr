@@ -29,7 +29,7 @@ extension AudioObjectID {
         var value: Float32 = 0
         var size = UInt32(MemoryLayout<Float32>.size)
         let status = AudioObjectGetPropertyData(self, &address, 0, nil, &size, &value)
-        return status == noErr && value.isFinite ? min(1, max(0, value)) : nil
+        return status == noErr && value.isFinite ? Swift.min(1, Swift.max(0, value)) : nil
     }
 
     var outputIsMuted: Bool? {
@@ -43,7 +43,7 @@ extension AudioObjectID {
 
     func setOutputVolume(_ volume: Float32) throws {
         var address = Self.mainVolumeAddress
-        var value = min(1, max(0, volume.isFinite ? volume : 1))
+        var value = Swift.min(1, Swift.max(0, volume.isFinite ? volume : 1))
         let status = AudioObjectSetPropertyData(self, &address, 0, nil, UInt32(MemoryLayout<Float32>.size), &value)
         guard status == noErr else {
             throw CoreAudioError(status: status, operation: "set output volume")
