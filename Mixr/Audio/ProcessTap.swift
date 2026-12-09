@@ -176,7 +176,14 @@ final class ProcessTap {
         let status = AudioHardwareCreateAggregateDevice(description as CFDictionary, &id)
         guard status == noErr else { throw CoreAudioError(status: status, operation: "AudioHardwareCreateAggregateDevice") }
         aggregateID = id
-        deviceInputStreamChannels = (try? output.inputStreamChannelCounts()) ?? []
+        do {
+            deviceInputStreamChannels = try output.inputStreamChannelCounts()
+        } catch {
+            // Same as before this check existed: inputs stay on, the renderer still plays only
+            // the last (tap) channels. Logged so a microphone left running is explainable.
+            deviceInputStreamChannels = []
+            logger.error("Reading the output device's input streams failed: \(String(describing: error), privacy: .public)")
+        }
     }
 
     /// Channels of each input stream of the output device (e.g. a headset microphone). They
@@ -208,6 +215,8 @@ final class ProcessTap {
     /// microphone and the IOProc sees NULL buffers for those streams. Must run before
     /// `AudioDeviceStart`.
     private func disableDeviceInputStreams(procID: AudioDeviceIOProcID) throws {
+        // Devices without inputs (plain speakers) need nothing here, so no new failure path.
+        guard !deviceInputStreamChannels.isEmpty else { return }
         let channels = try aggregateID.inputStreamChannelCounts()
         guard let usage = Self.inputStreamUsage(
             aggregateStreamChannels: channels, deviceStreamChannels: deviceInputStreamChannels, tapChannels: tapChannelCount
