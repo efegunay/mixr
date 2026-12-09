@@ -13,7 +13,8 @@ recording).
 ## Layout
 - `Mixr.xcodeproj`, scheme `Mixr`: the app. CI and the pre-commit hook build this exact name.
 - `Mixr/`: app sources and `Info.plist` (folder-synced group; new files join the target
-  automatically). No entitlements file: no App Sandbox, hardened runtime off, ad-hoc signed.
+  automatically). No App Sandbox; hardened runtime on, ad-hoc signed,
+  `Mixr.entitlements` (repo root, outside the synced folder) holds only `device.audio-input`.
   `CoreAudio/` HAL property helpers, `Apps/` process monitor and app resolution,
   `Permission/` audio capture permission, `UI/` SwiftUI views.
 - `MixrTests/`: unit tests (XCTest or Swift Testing), run by the `Mixr` scheme.
