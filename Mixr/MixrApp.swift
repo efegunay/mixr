@@ -19,8 +19,17 @@ struct MixrApp: App {
 final class AppModel {
     let permission = AudioCapturePermission()
     let monitor = AudioAppMonitor()
+    let volumes = VolumeController()
 
     init() {
+        let volumes = self.volumes
+        monitor.onAppsChanged = { apps in volumes.appsChanged(apps) }
         monitor.start()
+        // Release taps and aggregate devices before the process exits.
+        NotificationCenter.default.addObserver(
+            forName: NSApplication.willTerminateNotification, object: nil, queue: .main
+        ) { _ in
+            MainActor.assumeIsolated { volumes.stopAll() }
+        }
     }
 }
