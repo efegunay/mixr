@@ -83,9 +83,11 @@ final class AudioAppMonitor {
         for objectID in objectIDs {
             guard let pid = objectID.processPID, pid != ownPID, objectID.processIsRunningOutput else { continue }
             let coreAudioBundleID = objectID.processBundleID
-            guard let resolved = AppResolver.resolve(pid: pid, coreAudioBundleID: coreAudioBundleID),
-                  resolved.pid != ownPID
-            else { continue }
+            guard let resolved = AppResolver.resolve(pid: pid, coreAudioBundleID: coreAudioBundleID) else {
+                logger.notice("No app found for audio process \(pid) (\(coreAudioBundleID ?? "no bundle ID", privacy: .public))")
+                continue
+            }
+            guard resolved.pid != ownPID else { continue }
 
             let key = resolved.bundleID ?? "pid:\(resolved.pid)"
             if let existing = grouped[key] {
@@ -104,7 +106,11 @@ final class AudioAppMonitor {
 
         let newApps = order.compactMap { grouped[$0] }
             .sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
-        if newApps != apps { apps = newApps }
+        if newApps != apps {
+            let names = newApps.map(\.name).joined(separator: ", ")
+            logger.notice("Apps playing audio: [\(names, privacy: .public)]")
+            apps = newApps
+        }
     }
 
     private func syncListeners(with objectIDs: [AudioObjectID]) {

@@ -27,7 +27,7 @@ enum AppResolver {
 
         if let path = executablePath(pid: pid), let bundleURL = outermostAppBundle(inPath: path) {
             if let running = NSWorkspace.shared.runningApplications.first(where: {
-                $0.bundleURL?.standardizedFileURL == bundleURL.standardizedFileURL
+                $0.bundleURL.map { normalize($0.path) } == normalize(bundleURL.path)
             }) {
                 return ResolvedApp(running)
             }
@@ -67,10 +67,24 @@ enum AppResolver {
 
     private static func topLevelApp(pid: pid_t) -> ResolvedApp? {
         guard let running = NSRunningApplication(processIdentifier: pid),
-              let url = running.bundleURL, url.pathExtension == "app",
-              outermostAppBundle(inPath: url.path)?.standardizedFileURL == url.standardizedFileURL
+              let url = running.bundleURL, isTopLevelAppBundle(path: url.path)
         else { return nil }
         return ResolvedApp(running)
+    }
+
+    /// True for a `.app` bundle that is not nested inside another `.app`. Compares plain paths:
+    /// `URL` equality also compares the trailing slash, which differs between `bundleURL` and
+    /// `URL(fileURLWithPath:isDirectory:)` and made every top-level app fail this check.
+    static func isTopLevelAppBundle(path: String) -> Bool {
+        let normalized = normalize(path)
+        guard normalized.hasSuffix(".app"), let outermost = outermostAppBundle(inPath: normalized) else { return false }
+        return normalize(outermost.path) == normalized
+    }
+
+    private static func normalize(_ path: String) -> String {
+        var result = path
+        while result.count > 1 && result.hasSuffix("/") { result.removeLast() }
+        return result
     }
 
     private static func displayName(bundle: Bundle?, url: URL) -> String {
