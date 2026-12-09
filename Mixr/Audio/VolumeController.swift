@@ -214,6 +214,9 @@ final class VolumeController {
             try tap.start(name: app.name)
             taps.updateValue(tap, forKey: app.id)?.stop()
             tappedApps[app.id] = app
+            // Every live tap needs its PID for quit detection; removeTap clears it, and a re-tap
+            // from reconcile (e.g. after the permission comes back) does not pass appsChanged.
+            knownPIDs[app.id] = app.pid
             errors[app.id] = nil
             logger.notice("Tapping \(app.name, privacy: .public) (\(app.processObjectIDs.count) process objects)")
             return true
