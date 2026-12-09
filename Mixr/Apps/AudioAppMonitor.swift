@@ -144,20 +144,31 @@ final class AudioAppMonitor {
             removeListener(from: objectID)
         }
         for objectID in current where processListeners[objectID] == nil {
-            let listener: AudioObjectPropertyListenerBlock = { [weak self] _, _ in
-                MainActor.assumeIsolated { self?.scheduleRefresh(reason: "output state of process object \(objectID) changed") }
+            let listener: AudioObjectPropertyListenerBlock = { [weak self] _, addresses in
+                let selector = addresses.pointee.mSelector.fourCC
+                MainActor.assumeIsolated {
+                    self?.scheduleRefresh(reason: "\(selector) of process object \(objectID) changed")
+                }
             }
-            var address = AudioObjectID.address(kAudioProcessPropertyIsRunningOutput)
-            if AudioObjectAddPropertyListenerBlock(objectID, &address, .main, listener) == noErr {
-                processListeners[objectID] = listener
+            // On Efe's Mac no IsRunningOutput notification ever arrived, so also listen to
+            // IsRunning; the logs show which one (if any) the HAL actually sends.
+            var added = false
+            for selector in Self.processSelectors {
+                var address = AudioObjectID.address(selector)
+                if AudioObjectAddPropertyListenerBlock(objectID, &address, .main, listener) == noErr { added = true }
             }
+            if added { processListeners[objectID] = listener }
         }
     }
 
     private func removeListener(from objectID: AudioObjectID) {
         guard let listener = processListeners.removeValue(forKey: objectID) else { return }
-        var address = AudioObjectID.address(kAudioProcessPropertyIsRunningOutput)
-        // Fails harmlessly if the process object is already gone.
-        AudioObjectRemovePropertyListenerBlock(objectID, &address, .main, listener)
+        for selector in Self.processSelectors {
+            var address = AudioObjectID.address(selector)
+            // Fails harmlessly if the process object is already gone.
+            AudioObjectRemovePropertyListenerBlock(objectID, &address, .main, listener)
+        }
     }
+
+    private static let processSelectors = [kAudioProcessPropertyIsRunningOutput, kAudioProcessPropertyIsRunning]
 }
