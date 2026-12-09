@@ -53,7 +53,8 @@ final class AudioAppMonitor {
     private func startSafetyRefresh() {
         safetyTimer = Timer.scheduledTimer(withTimeInterval: 2, repeats: true) { [weak self] _ in
             MainActor.assumeIsolated {
-                guard let self else { return }
+                // A listener-triggered refresh is already on its way; let it report the change.
+                guard let self, !self.refreshScheduled else { return }
                 let before = self.apps
                 self.refresh()
                 if self.apps != before {
