@@ -25,6 +25,10 @@ extension AudioObjectID {
         return transport == kAudioDeviceTransportTypeBluetooth || transport == kAudioDeviceTransportTypeBluetoothLE
     }
 
+    var isAggregateDevice: Bool {
+        ((try? read(kAudioDevicePropertyTransportType, default: UInt32(0))) ?? 0) == kAudioDeviceTransportTypeAggregate
+    }
+
     /// Number of input streams (e.g. a headset microphone) the device has.
     var inputStreamCount: Int {
         var address = Self.address(kAudioDevicePropertyStreams, scope: kAudioObjectPropertyScopeInput)

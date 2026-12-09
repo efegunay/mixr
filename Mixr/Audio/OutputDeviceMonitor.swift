@@ -44,7 +44,9 @@ final class OutputDeviceMonitor {
     func refresh() {
         let ids = (try? AudioObjectID.allDevices()) ?? []
         var list: [OutputDevice] = []
-        for id in ids where id.outputStreamCount > 0 {
+        // Aggregate devices are left out: an aggregate cannot be a sub-device of Mixr's own
+        // aggregate (FineTune works around this by flattening; not needed for milestone 3).
+        for id in ids where id.outputStreamCount > 0 && !id.isAggregateDevice {
             guard let uid = try? id.deviceUID(), !uid.hasPrefix(ProcessTap.aggregateUIDPrefix) else { continue }
             list.append(OutputDevice(uid: uid, name: id.name ?? uid))
         }
