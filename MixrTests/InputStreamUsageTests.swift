@@ -3,26 +3,27 @@ import XCTest
 @testable import Mixr
 
 final class InputStreamUsageTests: XCTestCase {
-    private func usage(_ streams: [Int], device: Int, tap: Int = 2) -> [UInt32]? {
-        ProcessTap.inputStreamUsage(aggregateStreamChannels: streams, deviceInputStreams: device, tapChannels: tap)
+    private func usage(_ streams: [Int], device: [Int], tap: Int = 2) -> [UInt32]? {
+        ProcessTap.inputStreamUsage(aggregateStreamChannels: streams, deviceStreamChannels: device, tapChannels: tap)
     }
 
     func testDeviceWithoutInputsNeedsNoChange() {
-        XCTAssertEqual(usage([2], device: 0), [])
+        XCTAssertEqual(usage([2], device: []), [])
     }
 
     func testHeadsetMicrophoneIsTurnedOffAndTapKept() {
-        XCTAssertEqual(usage([1, 2], device: 1), [0, 1])
+        XCTAssertEqual(usage([1, 2], device: [1]), [0, 1])
     }
 
     func testSeveralDeviceStreamsAndSplitTapStreams() {
-        XCTAssertEqual(usage([2, 4, 1, 1], device: 2), [0, 0, 1, 1])
+        XCTAssertEqual(usage([2, 4, 1, 1], device: [2, 4]), [0, 0, 1, 1])
     }
 
     func testUnexpectedLayoutIsRefused() {
-        XCTAssertNil(usage([2, 1], device: 1))      // what follows the device streams is not 2 channels
-        XCTAssertNil(usage([1], device: 1))         // no tap stream at all
-        XCTAssertNil(usage([1, 2], device: 3))      // fewer streams than the device has
+        XCTAssertNil(usage([1, 1], device: [1]))       // what follows the device streams is not 2 channels
+        XCTAssertNil(usage([1], device: [1]))          // no tap stream at all
+        XCTAssertNil(usage([1, 2], device: [1, 1, 1])) // fewer streams than the device has
+        XCTAssertNil(usage([2, 1], device: [1]))       // tap first, then the microphone
     }
 
     /// With the microphone stream turned off the IOProc gets a NULL buffer for it; the tap

@@ -176,27 +176,31 @@ final class ProcessTap {
         let status = AudioHardwareCreateAggregateDevice(description as CFDictionary, &id)
         guard status == noErr else { throw CoreAudioError(status: status, operation: "AudioHardwareCreateAggregateDevice") }
         aggregateID = id
-        deviceInputStreams = output.inputStreamCount
+        deviceInputStreamChannels = (try? output.inputStreamChannelCounts()) ?? []
     }
 
-    /// Input streams of the output device (e.g. a headset microphone). They also show up as
-    /// aggregate input streams, ahead of the tap's streams.
-    private var deviceInputStreams = 0
+    /// Channels of each input stream of the output device (e.g. a headset microphone). They
+    /// also show up as aggregate input streams, ahead of the tap's streams.
+    private var deviceInputStreamChannels: [Int] = []
 
     /// Which aggregate input streams the IOProc uses: the output device's own input streams
     /// (microphones) off, the tap's streams on. Returns `[]` when the device has no input
-    /// streams (nothing to switch off), or nil when the layout is not "device streams, then
-    /// exactly `tapChannels` channels of tap streams"; the tap is then not started, so a
-    /// microphone can never be mistaken for the tap and played to the speakers.
+    /// streams (nothing to switch off), or nil when the layout is not "the device's streams
+    /// (same channel counts, same order), then exactly `tapChannels` channels of tap streams";
+    /// the tap is then not started rather than risk playing a microphone. AudioHardware.h does
+    /// not state the stream order; device-first is what the HAL does in practice, and this
+    /// check refuses layouts that contradict it whenever the channel counts tell them apart.
     nonisolated static func inputStreamUsage(
-        aggregateStreamChannels: [Int], deviceInputStreams: Int, tapChannels: Int
+        aggregateStreamChannels: [Int], deviceStreamChannels: [Int], tapChannels: Int
     ) -> [UInt32]? {
-        guard deviceInputStreams > 0 else { return [] }
-        guard aggregateStreamChannels.count > deviceInputStreams,
-              aggregateStreamChannels.dropFirst(deviceInputStreams).reduce(0, +) == tapChannels
+        let deviceStreams = deviceStreamChannels.count
+        guard deviceStreams > 0 else { return [] }
+        guard aggregateStreamChannels.count > deviceStreams,
+              Array(aggregateStreamChannels.prefix(deviceStreams)) == deviceStreamChannels,
+              aggregateStreamChannels.dropFirst(deviceStreams).reduce(0, +) == tapChannels
         else { return nil }
-        return Array(repeating: 0, count: deviceInputStreams)
-            + Array(repeating: 1, count: aggregateStreamChannels.count - deviceInputStreams)
+        return Array(repeating: 0, count: deviceStreams)
+            + Array(repeating: 1, count: aggregateStreamChannels.count - deviceStreams)
     }
 
     /// Turns off the output device's input streams for this IOProc
@@ -206,11 +210,11 @@ final class ProcessTap {
     private func disableDeviceInputStreams(procID: AudioDeviceIOProcID) throws {
         let channels = try aggregateID.inputStreamChannelCounts()
         guard let usage = Self.inputStreamUsage(
-            aggregateStreamChannels: channels, deviceInputStreams: deviceInputStreams, tapChannels: tapChannelCount
+            aggregateStreamChannels: channels, deviceStreamChannels: deviceInputStreamChannels, tapChannels: tapChannelCount
         ) else {
             throw CoreAudioError(
                 status: kAudioHardwareUnsupportedOperationError,
-                operation: "Locating the tap among aggregate input streams \(channels) (device inputs: \(deviceInputStreams))"
+                operation: "Locating the tap among aggregate input streams \(channels) (device inputs: \(deviceInputStreamChannels))"
             )
         }
         guard !usage.isEmpty else { return }
@@ -234,7 +238,7 @@ final class ProcessTap {
         var address = AudioObjectID.address(kAudioDevicePropertyIOProcStreamUsage, scope: kAudioObjectPropertyScopeInput)
         let status = AudioObjectSetPropertyData(aggregateID, &address, 0, nil, UInt32(size), raw)
         guard status == noErr else { throw CoreAudioError(status: status, operation: "Setting IOProc input stream usage") }
-        logger.notice("Turned off \(self.deviceInputStreams) device input stream(s); aggregate inputs \(channels, privacy: .public)")
+        logger.notice("Turned off \(self.deviceInputStreamChannels.count) device input stream(s); aggregate inputs \(channels, privacy: .public)")
     }
 
     /// Unknown rates (0) count as equal.
