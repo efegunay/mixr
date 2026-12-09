@@ -38,11 +38,12 @@ struct AppRow: View {
                         RowNote(symbol: "exclamationmark.triangle.fill", text: error, tint: .orange)
                     }
                 }
-                .disabled(!canControl)
             }
             .padding(.horizontal, MenuMetrics.rowPadding)
             .padding(.vertical, 6)
         }
+        // Outside HoverHighlight, so a row without permission also gets no hover highlight.
+        .disabled(!canControl)
         .help(canControl ? (app.bundleID ?? app.name) : "Allow System Audio Recording to change this app's volume.")
         .accessibilityElement(children: .contain)
         .accessibilityLabel(app.name)
