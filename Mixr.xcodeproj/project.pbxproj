@@ -26,6 +26,7 @@
 			isa = PBXFileSystemSynchronizedBuildFileExceptionSet;
 			membershipExceptions = (
 				Info.plist,
+				"Support/Mixr-Bridging-Header.h",
 			);
 			target = 4D1A00000000000000000002 /* Mixr */;
 		};
@@ -270,6 +271,7 @@
 				MARKETING_VERSION = 0.1;
 				PRODUCT_BUNDLE_IDENTIFIER = dev.efegunay.Mixr;
 				PRODUCT_NAME = "$(TARGET_NAME)";
+				SWIFT_OBJC_BRIDGING_HEADER = "Mixr/Support/Mixr-Bridging-Header.h";
 			};
 			name = Debug;
 		};
@@ -292,6 +294,7 @@
 				MARKETING_VERSION = 0.1;
 				PRODUCT_BUNDLE_IDENTIFIER = dev.efegunay.Mixr;
 				PRODUCT_NAME = "$(TARGET_NAME)";
+				SWIFT_OBJC_BRIDGING_HEADER = "Mixr/Support/Mixr-Bridging-Header.h";
 			};
 			name = Release;
 		};

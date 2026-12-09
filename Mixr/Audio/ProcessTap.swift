@@ -4,9 +4,10 @@ import os
 
 /// Gain shared between the main thread (writer) and the real-time IO thread (reader).
 ///
-/// A single aligned 32-bit float: loads and stores are not torn on arm64 or x86_64, and the IO
-/// thread only needs some recent value, so no lock is used (locks are not allowed on the IO
-/// thread). The ramp state is touched only by the IO thread.
+/// `target` and `shortBuffers` are touched by both threads, so production code reads and writes
+/// them only through the lock-free atomic helpers below (`Mixr-Bridging-Header.h`); locks are
+/// not allowed on the IO thread. `current` (the ramp state) belongs to the IO thread alone. The
+/// pointers stay visible so single-threaded tests can set up and inspect the state directly.
 final class GainBox: @unchecked Sendable {
     let target: UnsafeMutablePointer<Float32>
     let current: UnsafeMutablePointer<Float32>
@@ -27,6 +28,15 @@ final class GainBox: @unchecked Sendable {
         current.deallocate()
         shortBuffers.deallocate()
     }
+
+    /// Main thread → IO thread.
+    func storeTarget(_ value: Float32) { mixr_atomic_store_float(target, value) }
+    /// IO thread (and tests).
+    func loadTarget() -> Float32 { mixr_atomic_load_float(target) }
+    /// IO thread only.
+    func countShortBuffer() { mixr_atomic_increment_long(shortBuffers) }
+    /// Any thread.
+    func loadShortBuffers() -> Int { mixr_atomic_load_long(shortBuffers) }
 }
 
 /// One app's audio routed through a process tap: the tapped app is muted at the system level
@@ -58,12 +68,12 @@ final class ProcessTap {
     init(processObjectIDs: [AudioObjectID], outputUID: String?, gain: Float32) {
         self.processObjectIDs = processObjectIDs
         self.outputUID = outputUID
-        self.gain = GainBox(gain: gain)
+        self.gain = GainBox(gain: AppVolume.clampedVolume(gain))
     }
 
     /// Takes effect within one IO buffer, ramped over that buffer to avoid clicks.
     func setGain(_ value: Float32) {
-        gain.target.pointee = max(0, value)
+        gain.storeTarget(AppVolume.clampedVolume(value))
     }
 
     func start(name: String) throws {
@@ -259,7 +269,7 @@ final class ProcessTap {
     }
 
     /// IO cycles so far in which the tap delivered fewer frames than the output needed.
-    var shortBufferCount: Int { gain.shortBuffers.pointee }
+    var shortBufferCount: Int { gain.loadShortBuffers() }
 
     private func startIO() throws {
         // nil queue: the HAL calls the block directly on its real-time IO thread.
@@ -302,7 +312,7 @@ enum GainRenderer {
 
         var short = false
         let start = gain.current.pointee
-        let end = gain.target.pointee
+        let end = gain.loadTarget()
         gain.current.pointee = end
 
         var outputChannelBase = 0
@@ -343,7 +353,7 @@ enum GainRenderer {
             }
             outputChannelBase += outChannels
         }
-        if short { gain.shortBuffers.pointee &+= 1 }
+        if short { gain.countShortBuffer() }
     }
 
     private struct Source {
