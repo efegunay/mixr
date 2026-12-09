@@ -44,6 +44,11 @@ final class VolumeController {
     @ObservationIgnored private let store: SettingsStore
     /// False while Mixr lacks the System Audio Recording permission (see `setTapsAllowed`).
     @ObservationIgnored private(set) var tapsAllowed = true
+    /// False while the permission cannot be read: saved settings are then not applied on their
+    /// own, only for apps the user changes in this run (see `setTapsAllowed`).
+    @ObservationIgnored private(set) var restoresSavedSettings = true
+    /// Apps whose volume, mute or output the user changed since launch.
+    @ObservationIgnored private var changedThisRun: Set<String> = []
 
     init(store: SettingsStore = SettingsStore()) {
         self.store = store
@@ -73,6 +78,7 @@ final class VolumeController {
     func setOutput(_ uid: String?, name: String?, for app: AudioApp) {
         let previous = setting(for: app)
         guard previous.outputUID != uid else { return }
+        changedThisRun.insert(app.id)
         var value = previous
         value.outputUID = uid
         value.outputName = uid == nil ? nil : name
@@ -100,7 +106,7 @@ final class VolumeController {
             }
         }
         for app in apps { knownPIDs[app.id] = app.pid }
-        for app in apps where taps[app.id] == nil && !(settings[app.id]?.isDefault ?? true) {
+        for app in apps where taps[app.id] == nil && shouldTapOnItsOwn(app) {
             applyTap(for: app)
         }
     }
@@ -135,7 +141,7 @@ final class VolumeController {
             }
         }
         // Playing apps with saved settings whose first tap failed.
-        for app in latestApps.values where taps[app.id] == nil && !setting(for: app).isDefault {
+        for app in latestApps.values where taps[app.id] == nil && shouldTapOnItsOwn(app) {
             applyTap(for: app)
         }
     }
@@ -180,11 +186,30 @@ final class VolumeController {
     /// Without the permission a tap delivers silence while still muting the app, so saved
     /// settings would silence it. Disallowing releases every tap (settings are kept) and stops
     /// new ones; allowing again re-taps the playing apps that have settings.
-    func setTapsAllowed(_ allowed: Bool) {
-        guard allowed != tapsAllowed else { return }
+    ///
+    /// `restoreSaved` false (permission unreadable) still lets the user change an app, which is
+    /// also what makes macOS ask for the permission, but saved settings are not applied to apps
+    /// the user has not touched in this run: if access is in fact denied, Mixr would otherwise
+    /// silence those apps at launch with nothing on screen saying why.
+    func setTapsAllowed(_ allowed: Bool, restoreSaved: Bool = true) {
+        guard allowed != tapsAllowed || restoreSaved != restoresSavedSettings else { return }
         tapsAllowed = allowed
-        logger.notice("Taps \(allowed ? "allowed" : "not allowed", privacy: .public)")
+        restoresSavedSettings = restoreSaved
+        logger.notice("Taps \(allowed ? "allowed" : "not allowed", privacy: .public), saved settings \(restoreSaved ? "applied" : "only for changed apps", privacy: .public)")
         if allowed { reconcile() } else { stopAll() }
+    }
+
+    /// Whether an app with no tap should get one without a user action (app list changes,
+    /// reconcile): it has non-default settings, and saved settings may be applied or the user
+    /// changed this app since launch.
+    private func shouldTapOnItsOwn(_ app: AudioApp) -> Bool {
+        Self.shouldTapOnItsOwn(
+            setting: setting(for: app), restoreSaved: restoresSavedSettings, changedThisRun: changedThisRun.contains(app.id)
+        )
+    }
+
+    nonisolated static func shouldTapOnItsOwn(setting: AppVolume, restoreSaved: Bool, changedThisRun: Bool) -> Bool {
+        !setting.isDefault && (restoreSaved || changedThisRun)
     }
 
     func stopAll() {
@@ -192,6 +217,7 @@ final class VolumeController {
     }
 
     private func update(_ value: AppVolume, for app: AudioApp) {
+        changedThisRun.insert(app.id)
         settings[app.id] = value
         store.save(settings)
         if let tap = taps[app.id] {

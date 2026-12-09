@@ -162,7 +162,7 @@ struct PermissionBanner: View {
         case .unknown:
             banner(
                 symbol: "questionmark.circle",
-                text: "Mixr can't read the System Audio Recording permission. Check that Mixr is allowed in System Settings → Privacy & Security → Screen & System Audio Recording.",
+                text: "Mixr can't read the System Audio Recording permission. Check that Mixr is allowed in System Settings → Privacy & Security → Screen & System Audio Recording. Until then, saved settings apply only to apps you change here.",
                 button: "Open System Settings",
                 action: permission.openSystemSettings
             )
