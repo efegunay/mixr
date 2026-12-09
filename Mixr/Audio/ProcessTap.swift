@@ -166,7 +166,7 @@ final class ProcessTap {
             outputIsBluetooth: output.isBluetoothDevice, outputIsDefault: outputUID == defaultUID
         )
         driftCompensation = tapDrift
-        logger.notice("Routing \(name, privacy: .public) to \(output.name ?? outputUID, privacy: .public): tap \(tapRate) Hz, output \(outputRate) Hz, drift compensation \(tapDrift)")
+        logger.notice("Routing \(name, privacy: .private) to \(output.name ?? outputUID, privacy: .private): tap \(tapRate) Hz, output \(outputRate) Hz, drift compensation \(tapDrift)")
 
         let description: [String: Any] = [
             kAudioAggregateDeviceNameKey: "Mixr \(name)",

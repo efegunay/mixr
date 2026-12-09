@@ -136,7 +136,7 @@ final class VolumeController {
             }
             if reason == nil, errors[id] != nil { reason = "retry after error" }
             if let reason {
-                logger.notice("Rebuilding tap for \(app.name, privacy: .public): \(reason, privacy: .public)")
+                logger.notice("Rebuilding tap for \(app.name, privacy: .private): \(reason, privacy: .private)")
                 applyTap(for: app)
             }
         }
@@ -179,7 +179,7 @@ final class VolumeController {
     func logShortBuffers() {
         for (id, tap) in taps where tap.shortBufferCount > reportedShortBuffers[id, default: 0] {
             reportedShortBuffers[id] = tap.shortBufferCount
-            logger.notice("Tap \(id, privacy: .public): \(tap.shortBufferCount) IO cycles with fewer tap frames than output frames")
+            logger.notice("Tap \(id, privacy: .private): \(tap.shortBufferCount) IO cycles with fewer tap frames than output frames")
         }
     }
 
@@ -244,11 +244,11 @@ final class VolumeController {
             // from reconcile (e.g. after the permission comes back) does not pass appsChanged.
             knownPIDs[app.id] = app.pid
             errors[app.id] = nil
-            logger.notice("Tapping \(app.name, privacy: .public) (\(app.processObjectIDs.count) process objects)")
+            logger.notice("Tapping \(app.name, privacy: .private) (\(app.processObjectIDs.count) process objects)")
             return true
         } catch {
             errors[app.id] = String(describing: error)
-            logger.error("Tap for \(app.name, privacy: .public) failed: \(String(describing: error), privacy: .public)")
+            logger.error("Tap for \(app.name, privacy: .private) failed: \(String(describing: error), privacy: .private)")
             return false
         }
     }

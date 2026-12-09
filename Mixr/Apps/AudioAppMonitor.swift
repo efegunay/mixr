@@ -79,7 +79,7 @@ final class AudioAppMonitor {
     }
 
     private func scheduleRefresh(reason: String) {
-        logger.notice("HAL notification: \(reason, privacy: .public)")
+        logger.debug("HAL notification: \(reason, privacy: .public)")
         guard !refreshScheduled else { return }
         refreshScheduled = true
         // Short delay so a burst of HAL notifications (helpers starting together) is one refresh.
@@ -108,7 +108,7 @@ final class AudioAppMonitor {
             guard let pid = objectID.processPID, pid != ownPID, objectID.processIsRunningOutput else { continue }
             let coreAudioBundleID = objectID.processBundleID
             guard let resolved = AppResolver.resolve(pid: pid, coreAudioBundleID: coreAudioBundleID) else {
-                logger.debug("No app found for audio process \(pid) (\(coreAudioBundleID ?? "no bundle ID", privacy: .public))")
+                logger.debug("No app found for audio process \(pid) (\(coreAudioBundleID ?? "no bundle ID", privacy: .private))")
                 continue
             }
             guard resolved.pid != ownPID else { continue }
@@ -132,7 +132,7 @@ final class AudioAppMonitor {
             .sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
         if newApps != apps {
             let names = newApps.map(\.name).joined(separator: ", ")
-            logger.notice("Apps playing audio: [\(names, privacy: .public)]")
+            logger.notice("Apps playing audio: [\(names, privacy: .private)]")
             apps = newApps
             onAppsChanged?(newApps)
         }
