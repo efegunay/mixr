@@ -26,11 +26,12 @@ final class AppModel {
         let volumes = self.volumes
         monitor.onAppsChanged = { apps in volumes.appsChanged(apps) }
         monitor.start()
-        outputs.onChange = { volumes.outputsChanged() }
+        outputs.onChange = { volumes.reconcile() }
         outputs.start()
         Timer.scheduledTimer(withTimeInterval: 5, repeats: true) { _ in
             MainActor.assumeIsolated {
                 volumes.pruneQuitApps()
+                volumes.reconcile()
                 volumes.logShortBuffers()
             }
         }

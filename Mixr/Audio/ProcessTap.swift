@@ -102,7 +102,9 @@ final class ProcessTap {
 
     private var tapUUID = UUID()
     private var tapChannelCount = 2
-    private var tapSampleRate: Float64 = 0
+    private(set) var tapSampleRate: Float64 = 0
+    /// Whether the sub-tap was created with drift compensation.
+    private(set) var driftCompensation = false
 
     private func createTap(name: String) throws {
         let description = CATapDescription(stereoMixdownOfProcesses: processObjectIDs)
@@ -153,6 +155,7 @@ final class ProcessTap {
             tapRate: tapRate, outputRate: outputRate,
             outputIsBluetooth: output.isBluetoothDevice, outputIsDefault: outputUID == defaultUID
         )
+        driftCompensation = tapDrift
         logger.notice("Routing \(name, privacy: .public) to \(output.name ?? outputUID, privacy: .public): tap \(tapRate) Hz, output \(outputRate) Hz, drift compensation \(tapDrift)")
 
         let description: [String: Any] = [

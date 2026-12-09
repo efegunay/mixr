@@ -31,6 +31,8 @@ final class VolumeController {
     @ObservationIgnored private var reportedShortBuffers: [String: Int] = [:]
     /// The app each tap was built for, to rebuild it after device changes or wake.
     @ObservationIgnored private var tappedApps: [String: AudioApp] = [:]
+    /// Apps playing right now, with their current process objects.
+    @ObservationIgnored private var latestApps: [String: AudioApp] = [:]
     @ObservationIgnored private let store: SettingsStore
 
     init(store: SettingsStore = SettingsStore()) {
@@ -75,6 +77,7 @@ final class VolumeController {
     /// Called whenever the list of apps playing audio changes.
     func appsChanged(_ apps: [AudioApp]) {
         let current = Dictionary(uniqueKeysWithValues: apps.map { ($0.id, $0) })
+        latestApps = current
         for (id, tap) in taps {
             if let app = current[id] {
                 // A new helper process started playing: replace the tap with one that includes it.
@@ -92,23 +95,45 @@ final class VolumeController {
         }
     }
 
-    /// Device list or default output changed: move every tap whose target device changed.
-    /// An app routed to a disconnected device plays on the system output until it returns.
-    func outputsChanged() {
+    /// Brings every tap in line with its settings and the current devices. Runs on device or
+    /// default-output changes, every 5 s, and after wake. Rebuilds a tap when its target
+    /// device or its drift-compensation choice changed, and retries taps that failed, so a
+    /// rebuild that failed (e.g. devices not ready right after wake) is not left silent.
+    func reconcile() {
+        let defaultUID = Self.defaultOutputUID()
         for (id, tap) in taps {
-            guard let app = tappedApps[id] else { continue }
-            let target = Self.targetDeviceUID(for: setting(for: app))
+            guard let app = latestApps[id] ?? tappedApps[id] else { continue }
+            let target = Self.routeTarget(
+                chosen: setting(for: app).outputUID,
+                isConnected: { AudioObjectID.device(withUID: $0) != nil },
+                defaultUID: defaultUID
+            )
+            var reason: String?
             if tap.playingToUID != target {
-                logger.notice("Re-routing \(app.name, privacy: .public): \(tap.playingToUID ?? "none", privacy: .public) → \(target ?? "none", privacy: .public)")
+                reason = "device \(tap.playingToUID ?? "none") → \(target ?? "none")"
+            } else if let target, let device = AudioObjectID.device(withUID: target) {
+                let drift = ProcessTap.needsTapDriftCompensation(
+                    tapRate: tap.tapSampleRate, outputRate: device.nominalSampleRate ?? 0,
+                    outputIsBluetooth: device.isBluetoothDevice, outputIsDefault: target == defaultUID
+                )
+                if drift != tap.driftCompensation { reason = "drift compensation \(drift)" }
+            }
+            if reason == nil, errors[id] != nil { reason = "retry after error" }
+            if let reason {
+                logger.notice("Rebuilding tap for \(app.name, privacy: .public): \(reason, privacy: .public)")
                 applyTap(for: app)
             }
+        }
+        // Playing apps with saved settings whose first tap failed.
+        for app in latestApps.values where taps[app.id] == nil && !setting(for: app).isDefault {
+            applyTap(for: app)
         }
     }
 
     /// After sleep the HAL may have reset devices; rebuild every tap.
     func rebuildAll() {
-        for app in tappedApps.values where taps[app.id] != nil {
-            applyTap(for: app)
+        for (id, app) in tappedApps where taps[id] != nil {
+            applyTap(for: latestApps[id] ?? app)
         }
     }
 
@@ -121,11 +146,14 @@ final class VolumeController {
         }
     }
 
-    /// The device a tap should play to now: the chosen device if connected, else the
-    /// system default output.
-    static func targetDeviceUID(for value: AppVolume) -> String? {
-        if let uid = value.outputUID, AudioObjectID.device(withUID: uid) != nil { return uid }
-        return (try? AudioObjectID.defaultOutputDevice()).flatMap { try? $0.deviceUID() }
+    /// The device a tap should play to: the chosen device if connected, else the default.
+    nonisolated static func routeTarget(chosen: String?, isConnected: (String) -> Bool, defaultUID: String?) -> String? {
+        if let chosen, isConnected(chosen) { return chosen }
+        return defaultUID
+    }
+
+    private static func defaultOutputUID() -> String? {
+        (try? AudioObjectID.defaultOutputDevice()).flatMap { try? $0.deviceUID() }
     }
 
     /// Logs taps whose input delivered fewer frames than the output needed (partial
@@ -177,5 +205,6 @@ final class VolumeController {
         taps.removeValue(forKey: id)?.stop()
         reportedShortBuffers[id] = nil
         tappedApps[id] = nil
+        knownPIDs[id] = nil
     }
 }
