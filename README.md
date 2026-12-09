@@ -138,4 +138,5 @@ git push origin v0.1.0
   xcodebuild -project Mixr.xcodeproj -scheme Mixr -destination 'platform=macOS' CODE_SIGNING_ALLOWED=NO test
   ```
 
-- See `CLAUDE.md` for the code layout and project rules.
+- Code layout: `Mixr/CoreAudio` (HAL helpers), `Mixr/Audio` (taps, volume, routing, saved settings),
+  `Mixr/Apps` (running audio apps), `Mixr/Permission`, `Mixr/UI` (SwiftUI menu).
