@@ -310,6 +310,12 @@ enum GainRenderer {
         let firstTapChannel = max(0, inputChannelTotal - tapChannels)
         let usableTapChannels = inputChannelTotal - firstTapChannel
 
+        // A single output channel (mono device) gets the average of every tap channel, so audio
+        // panned to the right is not lost. Averaging, not summing, keeps it from clipping.
+        var outputChannelTotal = 0
+        for buffer in outputs { outputChannelTotal += Int(buffer.mNumberChannels) }
+        let downmix = outputChannelTotal == 1 && usableTapChannels > 1
+
         var short = false
         let start = gain.current.pointee
         let end = gain.loadTarget()
@@ -323,6 +329,13 @@ enum GainRenderer {
             let frames = Int(outBuffer.mDataByteSize) / (MemoryLayout<Float32>.size * outChannels)
 
             for outChannel in 0..<outChannels {
+                if downmix {
+                    if mixDown(
+                        inputs: inputs, firstTapChannel: firstTapChannel, tapChannels: usableTapChannels,
+                        into: outData, channel: outChannel, of: outChannels, frames: frames, start: start, end: end
+                    ) { short = true }
+                    continue
+                }
                 let globalOut = outputChannelBase + outChannel
                 // Map output channel n to tap channel n; mono tap feeds every channel; extra
                 // output channels (surround) stay silent.
@@ -354,6 +367,30 @@ enum GainRenderer {
             outputChannelBase += outChannels
         }
         if short { gain.countShortBuffer() }
+    }
+
+    /// Writes the ramped average of `tapChannels` tap channels into one output channel. Returns
+    /// whether any tap channel delivered fewer frames than the output needed.
+    private static func mixDown(
+        inputs: UnsafeMutableAudioBufferListPointer, firstTapChannel: Int, tapChannels: Int,
+        into outData: UnsafeMutablePointer<Float32>, channel outChannel: Int, of outChannels: Int, frames: Int,
+        start: Float32, end: Float32
+    ) -> Bool {
+        zero(outData, channel: outChannel, of: outChannels, frames: frames)
+        var short = false
+        let scale = 1 / Float32(tapChannels)
+        for tapChannel in 0..<tapChannels {
+            guard let source = locate(channel: firstTapChannel + tapChannel, in: inputs) else { continue }
+            let count = min(frames, source.frames)
+            if source.frames < frames { short = true }
+            let step = count > 0 ? (end - start) / Float32(count) : 0
+            var g = start
+            for frame in 0..<count {
+                outData[frame * outChannels + outChannel] += source.data[frame * source.stride + source.offset] * g * scale
+                g += step
+            }
+        }
+        return short
     }
 
     private struct Source {
