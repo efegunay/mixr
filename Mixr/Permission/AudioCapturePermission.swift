@@ -41,6 +41,8 @@ final class AudioCapturePermission {
 
     func refresh() {
         let newState = TCCBridge.preflightAudioCapture()
+        // The request callback may never come if the prompt is not shown; any answered state ends it.
+        if newState != .notDetermined { isRequesting = false }
         if newState != state {
             logger.info("Audio capture permission: \(String(describing: newState))")
             state = newState

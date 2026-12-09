@@ -100,7 +100,7 @@ struct PermissionBanner: View {
                 Text(text).fixedSize(horizontal: false, vertical: true)
             }
             Button(button, action: action)
-                .disabled(permission.isRequesting)
+                .disabled(permission.state == .notDetermined && permission.isRequesting)
         }
         .font(.callout)
         .padding(10)
