@@ -27,7 +27,8 @@ running, copies `Mixr.app` to `/Applications` and opens it. Because the app is b
 Gatekeeper does not block it. Run the same command again to update.
 
 Already have a clone? Run `./scripts/install.sh` from the repo folder instead.
-To install somewhere else: `MIXR_INSTALL_DIR=~/Applications ./scripts/install.sh`.
+To install somewhere else, set `MIXR_INSTALL_DIR`, e.g.
+`curl -fsSL https://raw.githubusercontent.com/efegunay/mixr/main/scripts/install.sh | MIXR_INSTALL_DIR=~/Applications bash`.
 
 If the script says `xcodebuild` does not work, point it at Xcode:
 
@@ -104,7 +105,7 @@ tccutil reset AudioCapture dev.efegunay.Mixr
 
 ## Start at login
 
-System Settings → General → Login Items & Extensions → **Open at Login** → **+** → choose
+System Settings → General → **Login Items & Extensions** (macOS 14: **Login Items**) → **Open at Login** → **+** → choose
 `Mixr.app`.
 
 ## Uninstall

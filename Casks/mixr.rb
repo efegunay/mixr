@@ -20,6 +20,8 @@ cask "mixr" do
   zap trash: "~/Library/Preferences/dev.efegunay.Mixr.plist"
 
   caveats <<~EOS
+    Mixr needs macOS 14.2 or newer.
+
     Mixr is ad-hoc signed, not notarized, so macOS blocks the first launch.
     Either run:
       xattr -dr com.apple.quarantine #{appdir}/Mixr.app

@@ -9,6 +9,9 @@
 # A local build is not quarantined, so Gatekeeper does not block it.
 set -euo pipefail
 
+# Everything runs inside main, called on the last line, so a download cut off midway runs nothing.
+main() {
+
 REPO_URL="https://github.com/efegunay/mixr.git"
 INSTALL_DIR="${MIXR_INSTALL_DIR:-/Applications}"
 
@@ -23,16 +26,23 @@ if [ "$major" -lt 14 ] || { [ "$major" -eq 14 ] && [ "${minor:-0}" -lt 2 ]; }; t
     die "Mixr needs macOS 14.2 or newer (this Mac has $os)."
 fi
 
-if ! xcodebuild -version > /dev/null 2>&1; then
+if ! xcode="$(xcodebuild -version 2> /dev/null)"; then
     die "xcodebuild does not work. Install Xcode from the App Store, open it once, then run:
   sudo xcode-select -s /Applications/Xcode.app/Contents/Developer"
 fi
+xcode_major="$(printf '%s\n' "$xcode" | awk '/^Xcode /{split($2, v, "."); print v[1]; exit}')"
+if [ -n "$xcode_major" ] && [ "$xcode_major" -lt 16 ]; then
+    die "Mixr needs Xcode 16 or newer (found: $(printf '%s\n' "$xcode" | head -1))."
+fi
 
-# Use the clone this script sits in; otherwise clone into a temporary folder.
+# Run as a file inside a clone: build that clone. Piped (curl | bash): clone main fresh.
 src=""
-script_dir="$(cd "$(dirname "${BASH_SOURCE[0]:-$0}")" 2> /dev/null && pwd || true)"
-if [ -n "$script_dir" ] && [ -d "$script_dir/../Mixr.xcodeproj" ]; then
-    src="$(cd "$script_dir/.." && pwd)"
+script="${BASH_SOURCE[0]:-}"
+if [ -n "$script" ] && [ -f "$script" ]; then
+    script_dir="$(cd "$(dirname "$script")" && pwd)"
+    if [ -d "$script_dir/../Mixr.xcodeproj" ]; then
+        src="$(cd "$script_dir/.." && pwd)"
+    fi
 fi
 work="$(mktemp -d)"
 trap 'rm -rf "$work"' EXIT
@@ -62,7 +72,7 @@ if pgrep -x Mixr > /dev/null; then
 fi
 
 mkdir -p "$INSTALL_DIR" 2> /dev/null || true
-[ -w "$INSTALL_DIR" ] || die "Cannot write to $INSTALL_DIR. Try: MIXR_INSTALL_DIR=~/Applications $0"
+[ -w "$INSTALL_DIR" ] || die "Cannot write to $INSTALL_DIR. Set MIXR_INSTALL_DIR=~/Applications and run again."
 say "Installing to $INSTALL_DIR/Mixr.app"
 rm -rf "$INSTALL_DIR/Mixr.app"
 ditto "$app" "$INSTALL_DIR/Mixr.app"
@@ -76,3 +86,6 @@ First run: click it, press "Allow Access" and allow Mixr when macOS asks
 (System Settings > Privacy & Security > Screen & System Audio Recording).
 If you change that setting by hand, quit Mixr and open it again.
 MSG
+}
+
+main "$@"

@@ -25,7 +25,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: ${{ env.TAG }}
+          ref: refs/tags/${{ env.TAG }}
       - name: Toolchain
         run: xcodebuild -version
       - name: Build (Release, ad-hoc signed)
