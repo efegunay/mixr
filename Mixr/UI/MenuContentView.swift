@@ -81,6 +81,11 @@ struct AppRow: View {
             .disabled(!canControl)
             OutputPicker(app: app, volumes: volumes, outputs: outputs)
                 .disabled(!canControl)
+            if volumes.isSavedSettingPending(for: app) {
+                Text("Saved setting not applied: playing at 100%. Change it here to apply it.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
             if let error = volumes.errors[app.id] {
                 Text(error)
                     .font(.caption)

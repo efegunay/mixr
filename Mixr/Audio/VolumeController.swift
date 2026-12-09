@@ -208,6 +208,12 @@ final class VolumeController {
         )
     }
 
+    /// True when the app has a saved setting that is not applied because the permission cannot
+    /// be read and the user has not changed this app yet (the app plays at its own level).
+    func isSavedSettingPending(for app: AudioApp) -> Bool {
+        taps[app.id] == nil && !setting(for: app).isDefault && !shouldTapOnItsOwn(app)
+    }
+
     nonisolated static func shouldTapOnItsOwn(setting: AppVolume, restoreSaved: Bool, changedThisRun: Bool) -> Bool {
         !setting.isDefault && (restoreSaved || changedThisRun)
     }
