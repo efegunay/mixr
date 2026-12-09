@@ -81,6 +81,11 @@ struct AppRow: View {
             .disabled(!canControl)
             OutputPicker(app: app, volumes: volumes, outputs: outputs)
                 .disabled(!canControl)
+            if volumes.isSavedSettingPending(for: app) {
+                Text("Saved setting not applied: playing at 100%. Change it here to apply it.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
             if let error = volumes.errors[app.id] {
                 Text(error)
                     .font(.caption)
@@ -162,7 +167,7 @@ struct PermissionBanner: View {
         case .unknown:
             banner(
                 symbol: "questionmark.circle",
-                text: "Mixr can't read the System Audio Recording permission. Check that Mixr is allowed in System Settings → Privacy & Security → Screen & System Audio Recording.",
+                text: "Mixr can't read the System Audio Recording permission. Check that Mixr is allowed in System Settings → Privacy & Security → Screen & System Audio Recording. Until then, saved settings apply only to apps you change here.",
                 button: "Open System Settings",
                 action: permission.openSystemSettings
             )

@@ -4,9 +4,10 @@ import os
 
 /// Gain shared between the main thread (writer) and the real-time IO thread (reader).
 ///
-/// A single aligned 32-bit float: loads and stores are not torn on arm64 or x86_64, and the IO
-/// thread only needs some recent value, so no lock is used (locks are not allowed on the IO
-/// thread). The ramp state is touched only by the IO thread.
+/// `target` and `shortBuffers` are touched by both threads, so production code reads and writes
+/// them only through the lock-free atomic helpers below (`Mixr-Bridging-Header.h`); locks are
+/// not allowed on the IO thread. `current` (the ramp state) belongs to the IO thread alone. The
+/// pointers stay visible so single-threaded tests can set up and inspect the state directly.
 final class GainBox: @unchecked Sendable {
     let target: UnsafeMutablePointer<Float32>
     let current: UnsafeMutablePointer<Float32>
@@ -27,6 +28,15 @@ final class GainBox: @unchecked Sendable {
         current.deallocate()
         shortBuffers.deallocate()
     }
+
+    /// Main thread → IO thread.
+    func storeTarget(_ value: Float32) { mixr_atomic_store_float(target, value) }
+    /// IO thread (and tests).
+    func loadTarget() -> Float32 { mixr_atomic_load_float(target) }
+    /// IO thread only.
+    func countShortBuffer() { mixr_atomic_increment_long(shortBuffers) }
+    /// Any thread.
+    func loadShortBuffers() -> Int { mixr_atomic_load_long(shortBuffers) }
 }
 
 /// One app's audio routed through a process tap: the tapped app is muted at the system level
@@ -58,12 +68,12 @@ final class ProcessTap {
     init(processObjectIDs: [AudioObjectID], outputUID: String?, gain: Float32) {
         self.processObjectIDs = processObjectIDs
         self.outputUID = outputUID
-        self.gain = GainBox(gain: gain)
+        self.gain = GainBox(gain: AppVolume.clampedVolume(gain))
     }
 
     /// Takes effect within one IO buffer, ramped over that buffer to avoid clicks.
     func setGain(_ value: Float32) {
-        gain.target.pointee = max(0, value)
+        gain.storeTarget(AppVolume.clampedVolume(value))
     }
 
     func start(name: String) throws {
@@ -156,7 +166,7 @@ final class ProcessTap {
             outputIsBluetooth: output.isBluetoothDevice, outputIsDefault: outputUID == defaultUID
         )
         driftCompensation = tapDrift
-        logger.notice("Routing \(name, privacy: .public) to \(output.name ?? outputUID, privacy: .public): tap \(tapRate) Hz, output \(outputRate) Hz, drift compensation \(tapDrift)")
+        logger.notice("Routing \(name, privacy: .private) to \(output.name ?? outputUID, privacy: .private): tap \(tapRate) Hz, output \(outputRate) Hz, drift compensation \(tapDrift)")
 
         let description: [String: Any] = [
             kAudioAggregateDeviceNameKey: "Mixr \(name)",
@@ -176,14 +186,10 @@ final class ProcessTap {
         let status = AudioHardwareCreateAggregateDevice(description as CFDictionary, &id)
         guard status == noErr else { throw CoreAudioError(status: status, operation: "AudioHardwareCreateAggregateDevice") }
         aggregateID = id
-        do {
-            deviceInputStreamChannels = try output.inputStreamChannelCounts()
-        } catch {
-            // Same as before this check existed: inputs stay on, the renderer still plays only
-            // the last (tap) channels. Logged so a microphone left running is explainable.
-            deviceInputStreamChannels = []
-            logger.error("Reading the output device's input streams failed: \(String(describing: error), privacy: .public)")
-        }
+        // "No inputs" ([]) and "inputs unknown" (throws) must not be confused: with unknown
+        // inputs a microphone could stay on, so the error fails `start`, which removes the tap
+        // and aggregate again (the app keeps playing normally, untapped).
+        deviceInputStreamChannels = try output.inputStreamChannelCounts()
     }
 
     /// Channels of each input stream of the output device (e.g. a headset microphone). They
@@ -259,7 +265,7 @@ final class ProcessTap {
     }
 
     /// IO cycles so far in which the tap delivered fewer frames than the output needed.
-    var shortBufferCount: Int { gain.shortBuffers.pointee }
+    var shortBufferCount: Int { gain.loadShortBuffers() }
 
     private func startIO() throws {
         // nil queue: the HAL calls the block directly on its real-time IO thread.
@@ -300,9 +306,15 @@ enum GainRenderer {
         let firstTapChannel = max(0, inputChannelTotal - tapChannels)
         let usableTapChannels = inputChannelTotal - firstTapChannel
 
+        // A single output channel (mono device) gets the average of every tap channel, so audio
+        // panned to the right is not lost. Averaging, not summing, keeps it from clipping.
+        var outputChannelTotal = 0
+        for buffer in outputs { outputChannelTotal += Int(buffer.mNumberChannels) }
+        let downmix = outputChannelTotal == 1 && usableTapChannels > 1
+
         var short = false
         let start = gain.current.pointee
-        let end = gain.target.pointee
+        let end = gain.loadTarget()
         gain.current.pointee = end
 
         var outputChannelBase = 0
@@ -313,6 +325,13 @@ enum GainRenderer {
             let frames = Int(outBuffer.mDataByteSize) / (MemoryLayout<Float32>.size * outChannels)
 
             for outChannel in 0..<outChannels {
+                if downmix {
+                    if mixDown(
+                        inputs: inputs, firstTapChannel: firstTapChannel, tapChannels: usableTapChannels,
+                        into: outData, channel: outChannel, of: outChannels, frames: frames, start: start, end: end
+                    ) { short = true }
+                    continue
+                }
                 let globalOut = outputChannelBase + outChannel
                 // Map output channel n to tap channel n; mono tap feeds every channel; extra
                 // output channels (surround) stay silent.
@@ -343,7 +362,31 @@ enum GainRenderer {
             }
             outputChannelBase += outChannels
         }
-        if short { gain.shortBuffers.pointee &+= 1 }
+        if short { gain.countShortBuffer() }
+    }
+
+    /// Writes the ramped average of `tapChannels` tap channels into one output channel. Returns
+    /// whether any tap channel delivered fewer frames than the output needed.
+    private static func mixDown(
+        inputs: UnsafeMutableAudioBufferListPointer, firstTapChannel: Int, tapChannels: Int,
+        into outData: UnsafeMutablePointer<Float32>, channel outChannel: Int, of outChannels: Int, frames: Int,
+        start: Float32, end: Float32
+    ) -> Bool {
+        zero(outData, channel: outChannel, of: outChannels, frames: frames)
+        var short = false
+        let scale = 1 / Float32(tapChannels)
+        for tapChannel in 0..<tapChannels {
+            guard let source = locate(channel: firstTapChannel + tapChannel, in: inputs) else { continue }
+            let count = min(frames, source.frames)
+            if source.frames < frames { short = true }
+            let step = count > 0 ? (end - start) / Float32(count) : 0
+            var g = start
+            for frame in 0..<count {
+                outData[frame * outChannels + outChannel] += source.data[frame * source.stride + source.offset] * g * scale
+                g += step
+            }
+        }
+        return short
     }
 
     private struct Source {

@@ -13,6 +13,11 @@ enum AudioCapturePermissionState: Equatable {
     /// Whether Mixr may tap apps. Without the permission a tap delivers no audio while the app is
     /// still muted at the speakers, so taps are only made when access is granted or cannot be read.
     var allowsTaps: Bool { self == .granted || self == .unknown }
+
+    /// Whether saved settings may be applied on their own (at launch, when an app starts
+    /// playing). Only with a confirmed grant: when the state cannot be read, the permission may
+    /// be denied, and a tap would then silence the app. The user can still change apps by hand.
+    var restoresSavedSettings: Bool { self == .granted }
 }
 
 /// Tracks the "System Audio Recording" permission that process taps need

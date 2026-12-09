@@ -56,7 +56,7 @@ final class OutputDeviceMonitor {
         let defaultUID = (try? AudioObjectID.defaultOutputDevice()).flatMap { try? $0.deviceUID() }
         let newDefault = list.first { $0.uid == defaultUID }
         guard list != devices || newDefault != defaultDevice else { return }
-        logger.notice("Outputs: [\(list.map(\.name).joined(separator: ", "), privacy: .public)], default \(newDefault?.name ?? "none", privacy: .public)")
+        logger.notice("Outputs: [\(list.map(\.name).joined(separator: ", "), privacy: .private)], default \(newDefault?.name ?? "none", privacy: .private)")
         if list != devices { devices = list }
         if newDefault != defaultDevice { defaultDevice = newDefault }
         onChange?()

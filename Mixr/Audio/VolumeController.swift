@@ -15,7 +15,15 @@ struct AppVolume: Equatable, Codable {
     var outputName: String?
 
     var isDefault: Bool { volume >= 1 && !isMuted && outputUID == nil }
-    var effectiveGain: Float32 { isMuted ? 0 : volume }
+    var effectiveGain: Float32 { isMuted ? 0 : Self.clampedVolume(volume) }
+
+    /// The one rule for volume values from any source (slider, saved JSON): 0...1, and a value
+    /// that is not a number (NaN, infinity) falls back to 1, the app's own level, which can be
+    /// neither louder than the app nor silent.
+    static func clampedVolume(_ value: Float32) -> Float32 {
+        guard value.isFinite else { return 1 }
+        return min(1, max(0, value))
+    }
 }
 
 /// Owns one `ProcessTap` per app the user has changed. An app is only tapped once its volume,
@@ -36,6 +44,11 @@ final class VolumeController {
     @ObservationIgnored private let store: SettingsStore
     /// False while Mixr lacks the System Audio Recording permission (see `setTapsAllowed`).
     @ObservationIgnored private(set) var tapsAllowed = true
+    /// False while the permission cannot be read: saved settings are then not applied on their
+    /// own, only for apps the user changes in this run (see `setTapsAllowed`).
+    @ObservationIgnored private(set) var restoresSavedSettings = true
+    /// Apps whose volume, mute or output the user changed since launch.
+    @ObservationIgnored private var changedThisRun: Set<String> = []
 
     init(store: SettingsStore = SettingsStore()) {
         self.store = store
@@ -49,7 +62,7 @@ final class VolumeController {
 
     func setVolume(_ volume: Float32, for app: AudioApp) {
         var value = setting(for: app)
-        value.volume = min(1, max(0, volume))
+        value.volume = AppVolume.clampedVolume(volume)
         update(value, for: app)
     }
 
@@ -65,6 +78,7 @@ final class VolumeController {
     func setOutput(_ uid: String?, name: String?, for app: AudioApp) {
         let previous = setting(for: app)
         guard previous.outputUID != uid else { return }
+        changedThisRun.insert(app.id)
         var value = previous
         value.outputUID = uid
         value.outputName = uid == nil ? nil : name
@@ -92,7 +106,7 @@ final class VolumeController {
             }
         }
         for app in apps { knownPIDs[app.id] = app.pid }
-        for app in apps where taps[app.id] == nil && !(settings[app.id]?.isDefault ?? true) {
+        for app in apps where taps[app.id] == nil && shouldTapOnItsOwn(app) {
             applyTap(for: app)
         }
     }
@@ -122,12 +136,12 @@ final class VolumeController {
             }
             if reason == nil, errors[id] != nil { reason = "retry after error" }
             if let reason {
-                logger.notice("Rebuilding tap for \(app.name, privacy: .public): \(reason, privacy: .public)")
+                logger.notice("Rebuilding tap for \(app.name, privacy: .private): \(reason, privacy: .private)")
                 applyTap(for: app)
             }
         }
         // Playing apps with saved settings whose first tap failed.
-        for app in latestApps.values where taps[app.id] == nil && !setting(for: app).isDefault {
+        for app in latestApps.values where taps[app.id] == nil && shouldTapOnItsOwn(app) {
             applyTap(for: app)
         }
     }
@@ -165,18 +179,43 @@ final class VolumeController {
     func logShortBuffers() {
         for (id, tap) in taps where tap.shortBufferCount > reportedShortBuffers[id, default: 0] {
             reportedShortBuffers[id] = tap.shortBufferCount
-            logger.notice("Tap \(id, privacy: .public): \(tap.shortBufferCount) IO cycles with fewer tap frames than output frames")
+            logger.notice("Tap \(id, privacy: .private): \(tap.shortBufferCount) IO cycles with fewer tap frames than output frames")
         }
     }
 
     /// Without the permission a tap delivers silence while still muting the app, so saved
     /// settings would silence it. Disallowing releases every tap (settings are kept) and stops
     /// new ones; allowing again re-taps the playing apps that have settings.
-    func setTapsAllowed(_ allowed: Bool) {
-        guard allowed != tapsAllowed else { return }
+    ///
+    /// `restoreSaved` false (permission unreadable) still lets the user change an app, which is
+    /// also what makes macOS ask for the permission, but saved settings are not applied to apps
+    /// the user has not touched in this run: if access is in fact denied, Mixr would otherwise
+    /// silence those apps at launch with nothing on screen saying why.
+    func setTapsAllowed(_ allowed: Bool, restoreSaved: Bool = true) {
+        guard allowed != tapsAllowed || restoreSaved != restoresSavedSettings else { return }
         tapsAllowed = allowed
-        logger.notice("Taps \(allowed ? "allowed" : "not allowed", privacy: .public)")
+        restoresSavedSettings = restoreSaved
+        logger.notice("Taps \(allowed ? "allowed" : "not allowed", privacy: .public), saved settings \(restoreSaved ? "applied" : "only for changed apps", privacy: .public)")
         if allowed { reconcile() } else { stopAll() }
+    }
+
+    /// Whether an app with no tap should get one without a user action (app list changes,
+    /// reconcile): it has non-default settings, and saved settings may be applied or the user
+    /// changed this app since launch.
+    private func shouldTapOnItsOwn(_ app: AudioApp) -> Bool {
+        Self.shouldTapOnItsOwn(
+            setting: setting(for: app), restoreSaved: restoresSavedSettings, changedThisRun: changedThisRun.contains(app.id)
+        )
+    }
+
+    /// True when the app has a saved setting that is not applied because the permission cannot
+    /// be read and the user has not changed this app yet (the app plays at its own level).
+    func isSavedSettingPending(for app: AudioApp) -> Bool {
+        taps[app.id] == nil && !setting(for: app).isDefault && !shouldTapOnItsOwn(app)
+    }
+
+    nonisolated static func shouldTapOnItsOwn(setting: AppVolume, restoreSaved: Bool, changedThisRun: Bool) -> Bool {
+        !setting.isDefault && (restoreSaved || changedThisRun)
     }
 
     func stopAll() {
@@ -184,6 +223,7 @@ final class VolumeController {
     }
 
     private func update(_ value: AppVolume, for app: AudioApp) {
+        changedThisRun.insert(app.id)
         settings[app.id] = value
         store.save(settings)
         if let tap = taps[app.id] {
@@ -206,12 +246,15 @@ final class VolumeController {
             try tap.start(name: app.name)
             taps.updateValue(tap, forKey: app.id)?.stop()
             tappedApps[app.id] = app
+            // Every live tap needs its PID for quit detection; removeTap clears it, and a re-tap
+            // from reconcile (e.g. after the permission comes back) does not pass appsChanged.
+            knownPIDs[app.id] = app.pid
             errors[app.id] = nil
-            logger.notice("Tapping \(app.name, privacy: .public) (\(app.processObjectIDs.count) process objects)")
+            logger.notice("Tapping \(app.name, privacy: .private) (\(app.processObjectIDs.count) process objects)")
             return true
         } catch {
             errors[app.id] = String(describing: error)
-            logger.error("Tap for \(app.name, privacy: .public) failed: \(String(describing: error), privacy: .public)")
+            logger.error("Tap for \(app.name, privacy: .private) failed: \(String(describing: error), privacy: .private)")
             return false
         }
     }
