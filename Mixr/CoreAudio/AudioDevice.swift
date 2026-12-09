@@ -1,0 +1,40 @@
+import CoreAudio
+import Foundation
+
+/// Output device lookups used to build a tap's aggregate device.
+extension AudioObjectID {
+    /// `kAudioHardwarePropertyDefaultOutputDevice` on the system object.
+    static func defaultOutputDevice() throws -> AudioObjectID {
+        let id = try AudioObjectID.system.read(kAudioHardwarePropertyDefaultOutputDevice, default: AudioObjectID(kAudioObjectUnknown))
+        guard id != kAudioObjectUnknown else {
+            throw CoreAudioError(status: kAudioHardwareBadDeviceError, operation: "default output device")
+        }
+        return id
+    }
+
+    /// `kAudioDevicePropertyDeviceUID` (CFString, caller releases).
+    func deviceUID() throws -> String {
+        guard let uid = try readString(kAudioDevicePropertyDeviceUID) else {
+            throw CoreAudioError(status: kAudioHardwareBadDeviceError, operation: "device UID")
+        }
+        return uid
+    }
+
+    var isBluetoothDevice: Bool {
+        let transport = (try? read(kAudioDevicePropertyTransportType, default: UInt32(0))) ?? 0
+        return transport == kAudioDeviceTransportTypeBluetooth || transport == kAudioDeviceTransportTypeBluetoothLE
+    }
+
+    /// Number of input streams (e.g. a headset microphone) the device has.
+    var inputStreamCount: Int {
+        var address = Self.address(kAudioDevicePropertyStreams, scope: kAudioObjectPropertyScopeInput)
+        var size: UInt32 = 0
+        guard AudioObjectGetPropertyDataSize(self, &address, 0, nil, &size) == noErr else { return 0 }
+        return Int(size) / MemoryLayout<AudioStreamID>.size
+    }
+
+    /// `kAudioTapPropertyFormat`: the format of the tap's audio inside an aggregate device.
+    func tapFormat() throws -> AudioStreamBasicDescription {
+        try read(kAudioTapPropertyFormat, default: AudioStreamBasicDescription())
+    }
+}

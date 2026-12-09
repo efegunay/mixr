@@ -24,6 +24,8 @@ struct AudioApp: Identifiable, Equatable {
 @Observable
 final class AudioAppMonitor {
     private(set) var apps: [AudioApp] = []
+    /// Called on the main thread after `apps` changes.
+    @ObservationIgnored var onAppsChanged: (([AudioApp]) -> Void)?
 
     @ObservationIgnored private let logger = Logger(subsystem: "dev.efegunay.Mixr", category: "AudioAppMonitor")
     @ObservationIgnored private var processListListener: AudioObjectPropertyListenerBlock?
@@ -132,6 +134,7 @@ final class AudioAppMonitor {
             let names = newApps.map(\.name).joined(separator: ", ")
             logger.notice("Apps playing audio: [\(names, privacy: .public)]")
             apps = newApps
+            onAppsChanged?(newApps)
         }
     }
 

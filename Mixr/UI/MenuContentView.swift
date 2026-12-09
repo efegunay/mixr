@@ -19,7 +19,7 @@ struct MenuContentView: View {
             } else {
                 VStack(alignment: .leading, spacing: 6) {
                     ForEach(model.monitor.apps) { app in
-                        AppRow(app: app)
+                        AppRow(app: app, volumes: model.volumes, canControl: [.granted, .unknown].contains(model.permission.state))
                     }
                 }
             }
@@ -40,18 +40,52 @@ struct MenuContentView: View {
 
 struct AppRow: View {
     let app: AudioApp
+    let volumes: VolumeController
+    let canControl: Bool
 
     var body: some View {
-        HStack(spacing: 8) {
-            Image(nsImage: icon)
-                .resizable()
-                .frame(width: 20, height: 20)
-            Text(app.name)
-                .lineLimit(1)
-                .truncationMode(.tail)
-            Spacer()
+        let setting = volumes.setting(for: app)
+        VStack(alignment: .leading, spacing: 4) {
+            HStack(spacing: 8) {
+                Image(nsImage: icon)
+                    .resizable()
+                    .frame(width: 20, height: 20)
+                Text(app.name)
+                    .lineLimit(1)
+                    .truncationMode(.tail)
+                Spacer()
+                Text("\(Int((setting.volume * 100).rounded()))%")
+                    .monospacedDigit()
+                    .foregroundStyle(.secondary)
+            }
+            HStack(spacing: 6) {
+                Button {
+                    volumes.toggleMute(for: app)
+                } label: {
+                    Image(systemName: setting.isMuted ? "speaker.slash.fill" : "speaker.wave.2.fill")
+                        .frame(width: 18)
+                }
+                .buttonStyle(.borderless)
+                .help(setting.isMuted ? "Unmute" : "Mute")
+
+                Slider(
+                    value: Binding(
+                        get: { Double(setting.volume) },
+                        set: { volumes.setVolume(Float32($0), for: app) }
+                    ),
+                    in: 0...1
+                )
+                .controlSize(.small)
+            }
+            .disabled(!canControl)
+            if let error = volumes.errors[app.id] {
+                Text(error)
+                    .font(.caption)
+                    .foregroundStyle(.red)
+                    .lineLimit(2)
+            }
         }
-        .help(app.bundleID ?? app.name)
+        .help(canControl ? (app.bundleID ?? app.name) : "Allow System Audio Recording to change this app's volume.")
     }
 
     private var icon: NSImage {
