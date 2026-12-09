@@ -9,6 +9,10 @@ enum AudioCapturePermissionState: Equatable {
     case granted
     /// macOS gave no answer we can read (see `TCCBridge`).
     case unknown
+
+    /// Whether Mixr may tap apps. Without the permission a tap delivers no audio while the app is
+    /// still muted at the speakers, so taps are only made when access is granted or cannot be read.
+    var allowsTaps: Bool { self == .granted || self == .unknown }
 }
 
 /// Tracks the "System Audio Recording" permission that process taps need
@@ -25,16 +29,22 @@ final class AudioCapturePermission {
     private(set) var state: AudioCapturePermissionState = .unknown
     private(set) var isRequesting = false
 
+    /// Called on the main thread after `state` changes.
+    @ObservationIgnored var onStateChange: ((AudioCapturePermissionState) -> Void)?
+
     @ObservationIgnored private let logger = Logger(subsystem: "dev.efegunay.Mixr", category: "Permission")
+    @ObservationIgnored private var ticks = 0
 
     init() {
         refresh()
         // A menu bar app is rarely "activated", and the user changes this setting in System
-        // Settings, so poll cheaply until access is granted.
+        // Settings, so poll cheaply: every 2 s until granted, then every 10 s so that turning
+        // access off later releases the taps.
         Timer.scheduledTimer(withTimeInterval: 2, repeats: true) { [weak self] timer in
             MainActor.assumeIsolated {
                 guard let self else { return timer.invalidate() }
-                if self.state != .granted { self.refresh() }
+                self.ticks &+= 1
+                if self.state != .granted || self.ticks % 5 == 0 { self.refresh() }
             }
         }
     }
@@ -43,10 +53,14 @@ final class AudioCapturePermission {
         let newState = TCCBridge.preflightAudioCapture()
         // The request callback may never come if the prompt is not shown; any answered state ends it.
         if newState != .notDetermined { isRequesting = false }
-        if newState != state {
-            logger.notice("Audio capture permission: \(String(describing: newState), privacy: .public)")
-            state = newState
-        }
+        setState(newState)
+    }
+
+    private func setState(_ newState: AudioCapturePermissionState) {
+        guard newState != state else { return }
+        logger.notice("Audio capture permission: \(String(describing: newState), privacy: .public)")
+        state = newState
+        onStateChange?(newState)
     }
 
     /// Shows the system prompt. macOS only shows it while the state is `.notDetermined`.
@@ -62,8 +76,9 @@ final class AudioCapturePermission {
                 MainActor.assumeIsolated {
                     guard let self else { return }
                     self.isRequesting = false
-                    self.state = granted ? .granted : .denied
-                    self.refresh()
+                    // No immediate re-read: TCC may still report "not determined" for a moment,
+                    // which would tear the just-allowed taps down again. The timer re-reads it.
+                    self.setState(granted ? .granted : .denied)
                 }
             }
         }

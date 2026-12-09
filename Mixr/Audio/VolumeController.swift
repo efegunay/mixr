@@ -34,6 +34,8 @@ final class VolumeController {
     /// Apps playing right now, with their current process objects.
     @ObservationIgnored private var latestApps: [String: AudioApp] = [:]
     @ObservationIgnored private let store: SettingsStore
+    /// False while Mixr lacks the System Audio Recording permission (see `setTapsAllowed`).
+    @ObservationIgnored private(set) var tapsAllowed = true
 
     init(store: SettingsStore = SettingsStore()) {
         self.store = store
@@ -167,6 +169,16 @@ final class VolumeController {
         }
     }
 
+    /// Without the permission a tap delivers silence while still muting the app, so saved
+    /// settings would silence it. Disallowing releases every tap (settings are kept) and stops
+    /// new ones; allowing again re-taps the playing apps that have settings.
+    func setTapsAllowed(_ allowed: Bool) {
+        guard allowed != tapsAllowed else { return }
+        tapsAllowed = allowed
+        logger.notice("Taps \(allowed ? "allowed" : "not allowed", privacy: .public)")
+        if allowed { reconcile() } else { stopAll() }
+    }
+
     func stopAll() {
         for id in Array(taps.keys) { removeTap(for: id) }
     }
@@ -185,6 +197,7 @@ final class VolumeController {
     /// after the new one runs. On failure the old tap (if any) keeps running.
     @discardableResult
     private func applyTap(for app: AudioApp) -> Bool {
+        guard tapsAllowed else { return false }
         let value = setting(for: app)
         // A disconnected chosen device falls back to the system output (nil).
         let connected = value.outputUID.flatMap { AudioObjectID.device(withUID: $0) != nil ? $0 : nil }
