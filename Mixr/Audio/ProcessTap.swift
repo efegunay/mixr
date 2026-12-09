@@ -50,6 +50,9 @@ final class ProcessTap {
 
     /// Output device UID chosen for this app; nil follows the system default output.
     let outputUID: String?
+    /// UID of the device the aggregate actually plays to, set once started.
+    private(set) var playingToUID: String?
+
     static let aggregateUIDPrefix = "dev.efegunay.Mixr."
 
     init(processObjectIDs: [AudioObjectID], outputUID: String?, gain: Float32) {
@@ -99,7 +102,9 @@ final class ProcessTap {
 
     private var tapUUID = UUID()
     private var tapChannelCount = 2
-    private var tapSampleRate: Float64 = 0
+    private(set) var tapSampleRate: Float64 = 0
+    /// Whether the sub-tap was created with drift compensation.
+    private(set) var driftCompensation = false
 
     private func createTap(name: String) throws {
         let description = CATapDescription(stereoMixdownOfProcesses: processObjectIDs)
@@ -132,6 +137,7 @@ final class ProcessTap {
             output = try AudioObjectID.defaultOutputDevice()
         }
         let outputUID = try output.deviceUID()
+        playingToUID = outputUID
         let defaultUID = (try? AudioObjectID.defaultOutputDevice()).flatMap { try? $0.deviceUID() }
 
         // The aggregate runs on the output device's clock and rate; the tap follows the device
@@ -149,6 +155,7 @@ final class ProcessTap {
             tapRate: tapRate, outputRate: outputRate,
             outputIsBluetooth: output.isBluetoothDevice, outputIsDefault: outputUID == defaultUID
         )
+        driftCompensation = tapDrift
         logger.notice("Routing \(name, privacy: .public) to \(output.name ?? outputUID, privacy: .public): tap \(tapRate) Hz, output \(outputRate) Hz, drift compensation \(tapDrift)")
 
         let description: [String: Any] = [

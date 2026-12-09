@@ -18,6 +18,8 @@ struct OutputDevice: Identifiable, Equatable {
 final class OutputDeviceMonitor {
     private(set) var devices: [OutputDevice] = []
     private(set) var defaultDevice: OutputDevice?
+    /// Called on the main thread when the device list or the default output changes.
+    @ObservationIgnored var onChange: (() -> Void)?
 
     @ObservationIgnored private var listener: AudioObjectPropertyListenerBlock?
     @ObservationIgnored private var timer: Timer?
@@ -53,7 +55,10 @@ final class OutputDeviceMonitor {
         list.sort { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
         let defaultUID = (try? AudioObjectID.defaultOutputDevice()).flatMap { try? $0.deviceUID() }
         let newDefault = list.first { $0.uid == defaultUID }
+        guard list != devices || newDefault != defaultDevice else { return }
+        logger.notice("Outputs: [\(list.map(\.name).joined(separator: ", "), privacy: .public)], default \(newDefault?.name ?? "none", privacy: .public)")
         if list != devices { devices = list }
         if newDefault != defaultDevice { defaultDevice = newDefault }
+        onChange?()
     }
 }

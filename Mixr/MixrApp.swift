@@ -26,9 +26,22 @@ final class AppModel {
         let volumes = self.volumes
         monitor.onAppsChanged = { apps in volumes.appsChanged(apps) }
         monitor.start()
+        outputs.onChange = { volumes.reconcile() }
         outputs.start()
         Timer.scheduledTimer(withTimeInterval: 5, repeats: true) { _ in
-            MainActor.assumeIsolated { volumes.logShortBuffers() }
+            MainActor.assumeIsolated {
+                volumes.pruneQuitApps()
+                volumes.reconcile()
+                volumes.logShortBuffers()
+            }
+        }
+        // Devices and aggregates can come back reset after sleep: rebuild taps shortly after wake.
+        NSWorkspace.shared.notificationCenter.addObserver(
+            forName: NSWorkspace.didWakeNotification, object: nil, queue: .main
+        ) { _ in
+            DispatchQueue.main.asyncAfter(deadline: .now() + 2) {
+                MainActor.assumeIsolated { volumes.rebuildAll() }
+            }
         }
         // Release taps and aggregate devices before the process exits.
         NotificationCenter.default.addObserver(
