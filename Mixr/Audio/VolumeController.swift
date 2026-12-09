@@ -142,6 +142,8 @@ final class VolumeController {
         for id in Array(taps.keys) {
             if let pid = knownPIDs[id], kill(pid, 0) != 0, errno == ESRCH {
                 removeTap(for: id)
+                // Until the app list catches up, don't let reconcile re-tap the quit app.
+                latestApps[id] = nil
             }
         }
     }
@@ -206,5 +208,6 @@ final class VolumeController {
         reportedShortBuffers[id] = nil
         tappedApps[id] = nil
         knownPIDs[id] = nil
+        errors[id] = nil
     }
 }
