@@ -13,8 +13,8 @@ struct AppVolume: Equatable {
     var effectiveGain: Float32 { isMuted ? 0 : volume }
 }
 
-/// Owns one `ProcessTap` per app the user has changed. An app at 100% and unmuted is not
-/// tapped at all, so Mixr does not touch its audio.
+/// Owns one `ProcessTap` per app the user has changed. An app is only tapped once its volume
+/// or mute changes; after that the tap stays (at gain 1 when set back to 100%) until the app quits.
 @MainActor
 @Observable
 final class VolumeController {
