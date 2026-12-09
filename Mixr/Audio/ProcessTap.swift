@@ -186,14 +186,10 @@ final class ProcessTap {
         let status = AudioHardwareCreateAggregateDevice(description as CFDictionary, &id)
         guard status == noErr else { throw CoreAudioError(status: status, operation: "AudioHardwareCreateAggregateDevice") }
         aggregateID = id
-        do {
-            deviceInputStreamChannels = try output.inputStreamChannelCounts()
-        } catch {
-            // Same as before this check existed: inputs stay on, the renderer still plays only
-            // the last (tap) channels. Logged so a microphone left running is explainable.
-            deviceInputStreamChannels = []
-            logger.error("Reading the output device's input streams failed: \(String(describing: error), privacy: .public)")
-        }
+        // "No inputs" ([]) and "inputs unknown" (throws) must not be confused: with unknown
+        // inputs a microphone could stay on, so the error fails `start`, which removes the tap
+        // and aggregate again (the app keeps playing normally, untapped).
+        deviceInputStreamChannels = try output.inputStreamChannelCounts()
     }
 
     /// Channels of each input stream of the output device (e.g. a headset microphone). They
