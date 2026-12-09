@@ -15,8 +15,8 @@ struct AppVolume: Equatable {
     var effectiveGain: Float32 { isMuted ? 0 : volume }
 }
 
-/// Owns one `ProcessTap` per app the user has changed. An app is only tapped once its volume
-/// or mute changes; after that the tap stays (at gain 1 when set back to 100%) until the app quits.
+/// Owns one `ProcessTap` per app the user has changed. An app is only tapped once its volume,
+/// mute or output device changes; after that the tap stays (at gain 1 when set back to 100%) until the app quits.
 @MainActor
 @Observable
 final class VolumeController {
@@ -25,6 +25,7 @@ final class VolumeController {
 
     @ObservationIgnored private var taps: [String: ProcessTap] = [:]
     @ObservationIgnored private var knownPIDs: [String: pid_t] = [:]
+    @ObservationIgnored private var reportedShortBuffers: [String: Int] = [:]
     @ObservationIgnored private let logger = Logger(subsystem: "dev.efegunay.Mixr", category: "VolumeController")
 
     func setting(for app: AudioApp) -> AppVolume {
@@ -47,12 +48,14 @@ final class VolumeController {
     /// first and only then stops the old ones, so the app is never briefly unmuted on the
     /// default device during the switch (a few milliseconds may play on both devices).
     func setOutput(_ uid: String?, for app: AudioApp) {
-        var value = setting(for: app)
-        guard value.outputUID != uid else { return }
+        let previous = setting(for: app)
+        guard previous.outputUID != uid else { return }
+        var value = previous
         value.outputUID = uid
         settings[app.id] = value
-        if taps[app.id] != nil || !value.isDefault {
-            applyTap(for: app)
+        if taps[app.id] != nil || !value.isDefault, !applyTap(for: app) {
+            // Keep the picker truthful: the old tap (if any) still plays to the old device.
+            settings[app.id] = previous
         }
     }
 
@@ -76,6 +79,15 @@ final class VolumeController {
         }
     }
 
+    /// Logs taps whose input ran short of the output (evidence for the resampling assumption
+    /// in `ProcessTap.createAggregate`). Called from a slow main-thread timer.
+    func logShortBuffers() {
+        for (id, tap) in taps where tap.shortBufferCount > reportedShortBuffers[id, default: 0] {
+            reportedShortBuffers[id] = tap.shortBufferCount
+            logger.notice("Tap \(id, privacy: .public): \(tap.shortBufferCount) IO cycles with fewer tap frames than output frames")
+        }
+    }
+
     func stopAll() {
         for id in Array(taps.keys) { removeTap(for: id) }
     }
@@ -91,7 +103,8 @@ final class VolumeController {
 
     /// Starts a tap for the app with its current settings, replacing any existing one only
     /// after the new one runs. On failure the old tap (if any) keeps running.
-    private func applyTap(for app: AudioApp) {
+    @discardableResult
+    private func applyTap(for app: AudioApp) -> Bool {
         let value = setting(for: app)
         let tap = ProcessTap(processObjectIDs: app.processObjectIDs, outputUID: value.outputUID, gain: value.effectiveGain)
         do {
@@ -99,13 +112,16 @@ final class VolumeController {
             taps.updateValue(tap, forKey: app.id)?.stop()
             errors[app.id] = nil
             logger.notice("Tapping \(app.name, privacy: .public) (\(app.processObjectIDs.count) process objects)")
+            return true
         } catch {
             errors[app.id] = String(describing: error)
             logger.error("Tap for \(app.name, privacy: .public) failed: \(String(describing: error), privacy: .public)")
+            return false
         }
     }
 
     private func removeTap(for id: String) {
         taps.removeValue(forKey: id)?.stop()
+        reportedShortBuffers[id] = nil
     }
 }

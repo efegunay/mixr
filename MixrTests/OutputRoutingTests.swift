@@ -7,19 +7,28 @@ final class OutputRoutingTests: XCTestCase {
         XCTAssertTrue(AppVolume(outputUID: nil).isDefault)
     }
 
-    func testDriftCompensationOnForWiredOutput() {
-        XCTAssertTrue(ProcessTap.needsTapDriftCompensation(tapRate: 48_000, outputRate: 48_000, outputIsBluetooth: false))
+    private func drift(tap: Double, out: Double, bluetooth: Bool, isDefault: Bool) -> Bool {
+        ProcessTap.needsTapDriftCompensation(tapRate: tap, outputRate: out, outputIsBluetooth: bluetooth, outputIsDefault: isDefault)
     }
 
-    func testDriftCompensationOffForBluetoothAtSameRate() {
-        XCTAssertFalse(ProcessTap.needsTapDriftCompensation(tapRate: 48_000, outputRate: 48_000, outputIsBluetooth: true))
+    func testDriftCompensationOnForWiredOutput() {
+        XCTAssertTrue(drift(tap: 48_000, out: 48_000, bluetooth: false, isDefault: true))
+    }
+
+    func testDriftCompensationOffForDefaultBluetoothAtSameRate() {
+        XCTAssertFalse(drift(tap: 48_000, out: 48_000, bluetooth: true, isDefault: true))
+    }
+
+    func testDriftCompensationOnForNonDefaultBluetooth() {
+        // The tap follows the default device's clock, not the Bluetooth device's.
+        XCTAssertTrue(drift(tap: 48_000, out: 48_000, bluetooth: true, isDefault: false))
     }
 
     func testDriftCompensationOnForBluetoothAtDifferentRate() {
-        XCTAssertTrue(ProcessTap.needsTapDriftCompensation(tapRate: 48_000, outputRate: 44_100, outputIsBluetooth: true))
+        XCTAssertTrue(drift(tap: 48_000, out: 44_100, bluetooth: true, isDefault: true))
     }
 
     func testUnknownRateCountsAsEqual() {
-        XCTAssertFalse(ProcessTap.needsTapDriftCompensation(tapRate: 0, outputRate: 44_100, outputIsBluetooth: true))
+        XCTAssertFalse(drift(tap: 0, out: 44_100, bluetooth: true, isDefault: true))
     }
 }

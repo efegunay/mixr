@@ -10,8 +10,12 @@ import os
 final class GainBox: @unchecked Sendable {
     let target: UnsafeMutablePointer<Float32>
     let current: UnsafeMutablePointer<Float32>
+    /// Incremented by the IO thread only; read on the main thread for logging.
+    let shortBuffers: UnsafeMutablePointer<Int>
 
     init(gain: Float32) {
+        shortBuffers = .allocate(capacity: 1)
+        shortBuffers.initialize(to: 0)
         target = .allocate(capacity: 1)
         target.initialize(to: gain)
         current = .allocate(capacity: 1)
@@ -21,6 +25,7 @@ final class GainBox: @unchecked Sendable {
     deinit {
         target.deallocate()
         current.deallocate()
+        shortBuffers.deallocate()
     }
 }
 
@@ -45,9 +50,6 @@ final class ProcessTap {
 
     /// Output device UID chosen for this app; nil follows the system default output.
     let outputUID: String?
-    /// UID of the device the aggregate actually plays to (resolved at start).
-    private(set) var resolvedOutputUID: String?
-
     static let aggregateUIDPrefix = "dev.efegunay.Mixr."
 
     init(processObjectIDs: [AudioObjectID], outputUID: String?, gain: Float32) {
@@ -123,24 +125,28 @@ final class ProcessTap {
         let output: AudioObjectID
         if let outputUID {
             guard let device = AudioObjectID.device(withUID: outputUID) else {
-                throw CoreAudioError(status: kAudioHardwareBadDeviceError, operation: "output device \(outputUID) is not connected")
+                throw CoreAudioError(status: kAudioHardwareBadDeviceError, operation: "Finding output device \(outputUID)")
             }
             output = device
         } else {
             output = try AudioObjectID.defaultOutputDevice()
         }
         let outputUID = try output.deviceUID()
-        resolvedOutputUID = outputUID
+        let defaultUID = (try? AudioObjectID.defaultOutputDevice()).flatMap { try? $0.deviceUID() }
 
-        // The aggregate runs on the output device's clock and rate. The tap keeps the rate of
-        // the device the app plays to, so when the two differ the HAL must resample the tap:
-        // that is what sub-tap drift compensation does (AudioHardware.h, AudioSubTap). It is
-        // turned off only for a Bluetooth output at the same rate, where both follow the same
-        // clock and compensation just adds periodic sample insert/drop (crackle, per FineTune).
+        // The aggregate runs on the output device's clock and rate; the tap follows the device
+        // the app plays to (the system default). Sub-tap drift compensation keeps the two in
+        // step. ASSUMPTION, not stated in AudioHardware.h: it also resamples when the nominal
+        // rates differ (e.g. 48 kHz tap to a 44.1 kHz output). `GainBox.shortBuffers` counts IO
+        // cycles where the tap delivered fewer frames than the output needed, and is logged, so
+        // a wrong assumption shows up. Compensation is off only when the output is the default
+        // Bluetooth device at the same rate: tap and output then share one clock and
+        // compensation only adds periodic sample insert/drop (crackle, per FineTune).
         let tapRate = tapSampleRate
         let outputRate = output.nominalSampleRate ?? 0
         let tapDrift = Self.needsTapDriftCompensation(
-            tapRate: tapRate, outputRate: outputRate, outputIsBluetooth: output.isBluetoothDevice
+            tapRate: tapRate, outputRate: outputRate,
+            outputIsBluetooth: output.isBluetoothDevice, outputIsDefault: outputUID == defaultUID
         )
         logger.notice("Routing \(name, privacy: .public) to \(output.name ?? outputUID, privacy: .public): tap \(tapRate) Hz, output \(outputRate) Hz, drift compensation \(tapDrift)")
 
@@ -168,10 +174,15 @@ final class ProcessTap {
     }
 
     /// Unknown rates (0) count as equal.
-    nonisolated static func needsTapDriftCompensation(tapRate: Float64, outputRate: Float64, outputIsBluetooth: Bool) -> Bool {
+    nonisolated static func needsTapDriftCompensation(
+        tapRate: Float64, outputRate: Float64, outputIsBluetooth: Bool, outputIsDefault: Bool
+    ) -> Bool {
         let ratesDiffer = tapRate > 0 && outputRate > 0 && abs(tapRate - outputRate) > 0.5
-        return ratesDiffer || !outputIsBluetooth
+        return ratesDiffer || !outputIsBluetooth || !outputIsDefault
     }
+
+    /// IO cycles so far in which the tap delivered fewer frames than the output needed.
+    var shortBufferCount: Int { gain.shortBuffers.pointee }
 
     private func startIO() throws {
         // nil queue: the HAL calls the block directly on its real-time IO thread.
@@ -211,6 +222,7 @@ enum GainRenderer {
         let firstTapChannel = max(0, inputChannelTotal - tapChannels)
         let usableTapChannels = inputChannelTotal - firstTapChannel
 
+        var short = false
         let start = gain.current.pointee
         let end = gain.target.pointee
         gain.current.pointee = end
@@ -240,6 +252,7 @@ enum GainRenderer {
                     continue
                 }
                 let count = min(frames, source.frames)
+                if source.frames < frames { short = true }
                 let step = count > 0 ? (end - start) / Float32(count) : 0
                 var g = start
                 for frame in 0..<count {
@@ -252,6 +265,7 @@ enum GainRenderer {
             }
             outputChannelBase += outChannels
         }
+        if short { gain.shortBuffers.pointee &+= 1 }
     }
 
     private struct Source {
