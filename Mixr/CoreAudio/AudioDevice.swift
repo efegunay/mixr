@@ -37,6 +37,22 @@ extension AudioObjectID {
         return Int(size) / MemoryLayout<AudioStreamID>.size
     }
 
+    /// `kAudioDevicePropertyStreamConfiguration` (input scope): channels of each input stream, in
+    /// stream order (one AudioBuffer per stream).
+    func inputStreamChannelCounts() throws -> [Int] {
+        var address = Self.address(kAudioDevicePropertyStreamConfiguration, scope: kAudioObjectPropertyScopeInput)
+        var size: UInt32 = 0
+        var status = AudioObjectGetPropertyDataSize(self, &address, 0, nil, &size)
+        guard status == noErr else { throw CoreAudioError(status: status, operation: "AudioObjectGetPropertyDataSize('slay')") }
+        guard size >= UInt32(MemoryLayout<AudioBufferList>.size) else { return [] }
+        let raw = UnsafeMutableRawPointer.allocate(byteCount: Int(size), alignment: MemoryLayout<AudioBufferList>.alignment)
+        defer { raw.deallocate() }
+        status = AudioObjectGetPropertyData(self, &address, 0, nil, &size, raw)
+        guard status == noErr else { throw CoreAudioError(status: status, operation: "AudioObjectGetPropertyData('slay')") }
+        let list = UnsafeMutableAudioBufferListPointer(raw.assumingMemoryBound(to: AudioBufferList.self))
+        return list.map { Int($0.mNumberChannels) }
+    }
+
     /// `kAudioTapPropertyFormat`: the format of the tap's audio inside an aggregate device.
     func tapFormat() throws -> AudioStreamBasicDescription {
         try read(kAudioTapPropertyFormat, default: AudioStreamBasicDescription())

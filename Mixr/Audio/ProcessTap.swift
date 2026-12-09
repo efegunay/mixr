@@ -176,9 +176,65 @@ final class ProcessTap {
         let status = AudioHardwareCreateAggregateDevice(description as CFDictionary, &id)
         guard status == noErr else { throw CoreAudioError(status: status, operation: "AudioHardwareCreateAggregateDevice") }
         aggregateID = id
-        if output.inputStreamCount > 0 {
-            logger.notice("Output device has input streams; assuming the tap's channels come last in the aggregate input")
+        deviceInputStreams = output.inputStreamCount
+    }
+
+    /// Input streams of the output device (e.g. a headset microphone). They also show up as
+    /// aggregate input streams, ahead of the tap's streams.
+    private var deviceInputStreams = 0
+
+    /// Which aggregate input streams the IOProc uses: the output device's own input streams
+    /// (microphones) off, the tap's streams on. Returns `[]` when the device has no input
+    /// streams (nothing to switch off), or nil when the layout is not "device streams, then
+    /// exactly `tapChannels` channels of tap streams"; the tap is then not started, so a
+    /// microphone can never be mistaken for the tap and played to the speakers.
+    nonisolated static func inputStreamUsage(
+        aggregateStreamChannels: [Int], deviceInputStreams: Int, tapChannels: Int
+    ) -> [UInt32]? {
+        guard deviceInputStreams > 0 else { return [] }
+        guard aggregateStreamChannels.count > deviceInputStreams,
+              aggregateStreamChannels.dropFirst(deviceInputStreams).reduce(0, +) == tapChannels
+        else { return nil }
+        return Array(repeating: 0, count: deviceInputStreams)
+            + Array(repeating: 1, count: aggregateStreamChannels.count - deviceInputStreams)
+    }
+
+    /// Turns off the output device's input streams for this IOProc
+    /// (`kAudioDevicePropertyIOProcStreamUsage`, AudioHardware.h), so the HAL does not run the
+    /// microphone and the IOProc sees NULL buffers for those streams. Must run before
+    /// `AudioDeviceStart`.
+    private func disableDeviceInputStreams(procID: AudioDeviceIOProcID) throws {
+        let channels = try aggregateID.inputStreamChannelCounts()
+        guard let usage = Self.inputStreamUsage(
+            aggregateStreamChannels: channels, deviceInputStreams: deviceInputStreams, tapChannels: tapChannelCount
+        ) else {
+            throw CoreAudioError(
+                status: kAudioHardwareUnsupportedOperationError,
+                operation: "Locating the tap among aggregate input streams \(channels) (device inputs: \(deviceInputStreams))"
+            )
         }
+        guard !usage.isEmpty else { return }
+
+        // AudioHardwareIOProcStreamUsage is variable length: a header, then one UInt32 per stream.
+        let layout = MemoryLayout<AudioHardwareIOProcStreamUsage>.self
+        guard let procOffset = layout.offset(of: \.mIOProc),
+              let countOffset = layout.offset(of: \.mNumberStreams),
+              let flagsOffset = layout.offset(of: \.mStreamIsOn)
+        else { throw CoreAudioError(status: kAudioHardwareUnspecifiedError, operation: "AudioHardwareIOProcStreamUsage layout") }
+        let size = max(layout.size, flagsOffset + MemoryLayout<UInt32>.stride * usage.count)
+        let raw = UnsafeMutableRawPointer.allocate(byteCount: size, alignment: layout.alignment)
+        defer { raw.deallocate() }
+        raw.initializeMemory(as: UInt8.self, repeating: 0, count: size)
+        raw.storeBytes(of: unsafeBitCast(procID, to: UnsafeMutableRawPointer.self), toByteOffset: procOffset, as: UnsafeMutableRawPointer.self)
+        raw.storeBytes(of: UInt32(usage.count), toByteOffset: countOffset, as: UInt32.self)
+        for (index, flag) in usage.enumerated() {
+            raw.storeBytes(of: flag, toByteOffset: flagsOffset + index * MemoryLayout<UInt32>.stride, as: UInt32.self)
+        }
+
+        var address = AudioObjectID.address(kAudioDevicePropertyIOProcStreamUsage, scope: kAudioObjectPropertyScopeInput)
+        let status = AudioObjectSetPropertyData(aggregateID, &address, 0, nil, UInt32(size), raw)
+        guard status == noErr else { throw CoreAudioError(status: status, operation: "Setting IOProc input stream usage") }
+        logger.notice("Turned off \(self.deviceInputStreams) device input stream(s); aggregate inputs \(channels, privacy: .public)")
     }
 
     /// Unknown rates (0) count as equal.
@@ -200,6 +256,7 @@ final class ProcessTap {
         )
         guard status == noErr, let procID else { throw CoreAudioError(status: status, operation: "AudioDeviceCreateIOProcIDWithBlock") }
         ioProcID = procID
+        try disableDeviceInputStreams(procID: procID)
 
         status = AudioDeviceStart(aggregateID, procID)
         guard status == noErr else { throw CoreAudioError(status: status, operation: "AudioDeviceStart") }
