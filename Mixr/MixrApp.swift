@@ -22,6 +22,8 @@ final class AppModel {
     let volumes = VolumeController()
     let outputs = OutputDeviceMonitor()
     let outputVolume = OutputVolumeController()
+    /// Local API for deckOS (Unix socket, same user only); see `ControlServer`.
+    @ObservationIgnored private var control: ControlService?
 
     init() {
         let volumes = self.volumes
@@ -55,11 +57,21 @@ final class AppModel {
                 MainActor.assumeIsolated { volumes.rebuildAll() }
             }
         }
+        // Unit tests run inside the app; they start their own servers on temporary sockets.
+        let control = ControlService(permission: permission, monitor: monitor, volumes: volumes,
+                                     outputs: outputs, outputVolume: outputVolume)
+        self.control = control
+        if ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] == nil {
+            control.start()
+        }
         // Release taps and aggregate devices before the process exits.
         NotificationCenter.default.addObserver(
             forName: NSApplication.willTerminateNotification, object: nil, queue: .main
         ) { _ in
-            MainActor.assumeIsolated { volumes.stopAll() }
+            MainActor.assumeIsolated {
+                control.stop()
+                volumes.stopAll()
+            }
         }
     }
 }
