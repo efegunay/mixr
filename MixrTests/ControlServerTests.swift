@@ -88,7 +88,7 @@ final class ControlServerTests: XCTestCase {
         let fd = socket(AF_UNIX, SOCK_STREAM, 0)
         var address = sockaddr_un.make(path)
         _ = withUnsafePointer(to: &address) {
-            $0.withMemoryRebound(to: sockaddr.self, capacity: 1) { bind(fd, $0, socklen_t(MemoryLayout<sockaddr_un>.size)) }
+            $0.withMemoryRebound(to: sockaddr.self, capacity: 1) { Darwin.bind(fd, $0, socklen_t(MemoryLayout<sockaddr_un>.size)) }
         }
         Darwin.close(fd)
         XCTAssertTrue(FileManager.default.fileExists(atPath: path))
