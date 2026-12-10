@@ -117,9 +117,13 @@ final class ControlProtocolTests: XCTestCase {
         XCTAssertFalse(session.isGreeted)
     }
 
-    func testBadLineBeforeHelloCloses() {
+    func testBadLineBeforeHelloCloses() throws {
         let session = ControlSession(target: FakeTarget(), serverName: "Mixr/test")
         XCTAssertTrue(session.handle(line("GET / HTTP/1.1")).close)
+        let other = ControlSession(target: FakeTarget(), serverName: "Mixr/test")
+        let unknown = other.handle(line(#"{"type":"foo","id":1}"#))
+        XCTAssertTrue(unknown.close)
+        XCTAssertEqual(try code(unknown.lines[0]), "bad_message", "anything but hello first is bad_message")
     }
 
     func testHelloNegotiatesVersion() throws {

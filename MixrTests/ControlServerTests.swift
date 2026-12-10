@@ -63,8 +63,8 @@ final class ControlServerTests: XCTestCase {
     func testEventsReachSubscribers() async throws {
         let client = try TestClient(path: server.socketURL.path)
         defer { client.close() }
-        try client.send(#"{"type":"hello","id":1,"body":{"api":{"min":1,"max":1}}}"#)
-        try client.send(#"{"type":"subscribe","id":2,"body":{"topics":["apps"]}}"#)
+        try await client.send(#"{"type":"hello","id":1,"body":{"api":{"min":1,"max":1}}}"#)
+        try await client.send(#"{"type":"subscribe","id":2,"body":{"topics":["apps"]}}"#)
         let first = try await client.readLines(2)
         XCTAssertEqual(first.count, 2)
         server.broadcast(.output, target: target)
@@ -104,6 +104,36 @@ final class ControlServerTests: XCTestCase {
         try FileManager.default.removeItem(atPath: path)
     }
 
+    func testFolderThatIsASymlinkIsRefused() throws {
+        server.stop()
+        let real = URL(fileURLWithPath: "/tmp/mixr-real-\(UUID().uuidString.prefix(6))")
+        try FileManager.default.createDirectory(at: real, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: real) }
+        let link = URL(fileURLWithPath: "/tmp/mixr-link-\(UUID().uuidString.prefix(6))")
+        try FileManager.default.createSymbolicLink(at: link, withDestinationURL: real)
+        defer { try? FileManager.default.removeItem(at: link) }
+        let other = ControlServer(socketURL: link.appendingPathComponent("c.sock")) { ControlSession(target: FakeTarget()) }
+        XCTAssertThrowsError(try other.start()) { XCTAssertEqual($0 as? ControlServer.StartError, .unsafeFolder) }
+        XCTAssertFalse(FileManager.default.fileExists(atPath: real.appendingPathComponent("c.sock").path))
+    }
+
+    func testOpenFolderIsTightenedTo0700() throws {
+        server.stop()
+        try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: folder.path)
+        try server.start()
+        let mode = try XCTUnwrap(FileManager.default.attributesOfItem(atPath: folder.path)[.posixPermissions] as? Int)
+        XCTAssertEqual(mode, 0o700)
+    }
+
+    func testClientWithoutHelloIsDropped() async throws {
+        let client = try TestClient(path: server.socketURL.path)
+        defer { client.close() }
+        try await Task.sleep(nanoseconds: 200_000_000)
+        XCTAssertEqual(server.connectionCount, 1)
+        try await Task.sleep(nanoseconds: UInt64((ControlConnection.helloTimeout + 0.5) * 1_000_000_000))
+        XCTAssertEqual(server.connectionCount, 0)
+    }
+
     func testRejectsTooLongPath() {
         let long = URL(fileURLWithPath: "/tmp/" + String(repeating: "x", count: 120) + "/c.sock")
         let other = ControlServer(socketURL: long) { ControlSession(target: FakeTarget()) }
@@ -126,7 +156,7 @@ final class ControlServerTests: XCTestCase {
     private func exchange(_ lines: [String], expectLines: Int) async throws -> [String] {
         let client = try TestClient(path: server.socketURL.path)
         defer { client.close() }
-        for line in lines { try client.send(line) }
+        for line in lines { try await client.send(line) }
         return try await client.readLines(expectLines)
     }
 }
@@ -161,16 +191,25 @@ final class TestClient: @unchecked Sendable {
         setsockopt(fd, SOL_SOCKET, SO_NOSIGPIPE, &one, socklen_t(MemoryLayout<Int32>.size))
         var timeout = timeval(tv_sec: 1, tv_usec: 0)
         setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, &timeout, socklen_t(MemoryLayout<timeval>.size))
+        setsockopt(fd, SOL_SOCKET, SO_SNDTIMEO, &timeout, socklen_t(MemoryLayout<timeval>.size))
     }
 
-    func send(_ line: String) throws {
+    /// Writes on a background thread: the server reads on the main queue, so a large blocking
+    /// write from the main thread would never finish.
+    func send(_ line: String) async throws {
+        let fd = self.fd
         let data = Array((line + "\n").utf8)
-        var offset = 0
-        while offset < data.count {
-            let n = data[offset...].withUnsafeBytes { Darwin.write(fd, $0.baseAddress, $0.count) }
-            // The server may close before reading everything (overlong line).
-            guard n > 0 else { return }
-            offset += n
+        await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
+            DispatchQueue.global().async {
+                var offset = 0
+                while offset < data.count {
+                    let n = data[offset...].withUnsafeBytes { Darwin.write(fd, $0.baseAddress, $0.count) }
+                    // The server may close before reading everything (overlong line).
+                    guard n > 0 else { break }
+                    offset += n
+                }
+                continuation.resume()
+            }
         }
     }
 

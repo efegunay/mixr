@@ -29,6 +29,7 @@ final class ControlServer {
     private let makeSession: () -> ControlSession
     private var listenFD: Int32 = -1
     private var acceptSource: DispatchSourceRead?
+    private var acceptPaused = false
     private var connections: [Int32: ControlConnection] = [:]
     /// Inode of the socket file this server created, so `stop` never removes another's socket.
     private var socketInode: ino_t = 0
@@ -104,6 +105,7 @@ final class ControlServer {
         guard isRunning else { return }
         for connection in Array(connections.values) { connection.close() }
         connections.removeAll()
+        resumeAccepting()     // a suspended source cannot be cancelled
         acceptSource?.cancel()
         acceptSource = nil
         listenFD = -1
@@ -121,6 +123,12 @@ final class ControlServer {
             if line == nil { line = ControlSession.eventLine(topic, target: target) }
             if let line { connection.write(line) }
         }
+    }
+
+    private func resumeAccepting() {
+        guard acceptPaused else { return }
+        acceptPaused = false
+        acceptSource?.resume()
     }
 
     // MARK: Setup
@@ -170,7 +178,20 @@ final class ControlServer {
     private func acceptPending() {
         while listenFD >= 0 {
             let fd = accept(listenFD, nil, nil)
-            guard fd >= 0 else { return }   // EAGAIN: nothing more to accept
+            guard fd >= 0 else {
+                let error = errno
+                if error == EAGAIN || error == EWOULDBLOCK || error == EINTR { return }
+                // E.g. EMFILE: the connection stays queued and the source would fire again at
+                // once; pause accepting for a second instead of spinning.
+                logger.error("Control API accept failed: \(error)")
+                guard !acceptPaused else { return }
+                acceptPaused = true
+                acceptSource?.suspend()
+                DispatchQueue.main.asyncAfter(deadline: .now() + 1) { [weak self] in
+                    MainActor.assumeIsolated { self?.resumeAccepting() }
+                }
+                return
+            }
             _ = fcntl(fd, F_SETFD, FD_CLOEXEC)
             var uid = uid_t.max
             var gid = gid_t.max
@@ -214,7 +235,17 @@ final class ControlConnection {
         self.session = session
     }
 
+    /// A client that has not sent `hello` by then is closed, so idle clients cannot hold the
+    /// connection slots (security.md 8).
+    static let helloTimeout: TimeInterval = 5
+
     func start() {
+        DispatchQueue.main.asyncAfter(deadline: .now() + Self.helloTimeout) { [weak self] in
+            MainActor.assumeIsolated {
+                guard let self, !self.session.isGreeted else { return }
+                self.close()
+            }
+        }
         let fd = self.fd
         let read = DispatchSource.makeReadSource(fileDescriptor: fd, queue: .main)
         read.setEventHandler { [weak self] in MainActor.assumeIsolated { self?.readAvailable() } }

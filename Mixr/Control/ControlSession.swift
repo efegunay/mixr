@@ -46,7 +46,8 @@ final class ControlSession {
         switch parsed.result {
         case .failure(let code):
             // Before `hello` nothing else is accepted; the client is not speaking this API.
-            return Output(lines: [ControlReply.error(code, re: parsed.id)], close: !isGreeted)
+            guard isGreeted else { return Output(lines: [ControlReply.error(.badMessage, re: parsed.id)], close: true) }
+            return Output(lines: [ControlReply.error(code, re: parsed.id)])
         case .success(let r):
             request = r
         }
