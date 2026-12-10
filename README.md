@@ -103,6 +103,14 @@ tccutil reset AudioCapture dev.efegunay.Mixr
 - Pick an output device in the app's row to send only that app there.
 - **Quit Mixr** (⌘Q) at the bottom closes the app.
 
+## Control from deckOS (local API)
+
+While Mixr runs it listens on a local socket, `~/Library/Application Support/Mixr/control.sock`,
+so [deckOS](https://github.com/efegunay/deckOS) keys, faders and knobs can change app volume,
+mute and output, and the system output. Only apps of your own user account can connect; no
+network port is opened. Changes made this way show up in Mixr's menu as usual. The format is
+described in deckOS `docs/protocol.md`, section 9.
+
 ## Start at login
 
 System Settings → General → **Login Items & Extensions** (macOS 14: **Login Items**) → **Open at Login** → **+** → choose
