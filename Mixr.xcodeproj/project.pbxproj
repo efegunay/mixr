@@ -26,6 +26,7 @@
 				Info.plist,
 				MixrApp.swift,
 				"Support/Mixr-Bridging-Header.h",
+				UI/MenuContentView.swift,
 			);
 			target = 4D1A00000000000000000003 /* MixrTests */;
 		};
