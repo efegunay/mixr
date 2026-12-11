@@ -1,3 +1,5 @@
 .DS_Store
 build/
 xcuserdata/
+# Xcode writes Package.resolved here; Sparkle is pinned with exactVersion in project.pbxproj.
+Mixr.xcodeproj/project.xcworkspace/

@@ -17,7 +17,11 @@ cask "mixr" do
 
   uninstall quit: "dev.efegunay.Mixr"
 
-  zap trash: "~/Library/Preferences/dev.efegunay.Mixr.plist"
+  zap trash: [
+    "~/Library/Caches/dev.efegunay.Mixr",
+    "~/Library/HTTPStorages/dev.efegunay.Mixr",
+    "~/Library/Preferences/dev.efegunay.Mixr.plist",
+  ]
 
   auto_updates true
 

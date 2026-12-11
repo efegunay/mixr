@@ -3,7 +3,8 @@
 # and drags to Applications, and the signed Sparkle feed that installed copies check for updates.
 #
 #   ./scripts/release.sh            version = MARKETING_VERSION major.minor + build number
-#   ./scripts/release.sh 0.3.0      this version
+#   ./scripts/release.sh 0.3.0      this version (also raise MARKETING_VERSION in the project,
+#                                   or the next default version goes back)
 #   ./scripts/release.sh --dry-run  build, sign, notarize and write the feed, but publish nothing
 #   ./scripts/release.sh --install  also install the build to /Applications on this Mac
 #
@@ -31,7 +32,7 @@ for arg in "$@"; do
     case "$arg" in
         --dry-run) dry_run=1 ;;
         --install) install=1 ;;
-        -h|--help) sed -n '2,17p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+        -h|--help) sed -n '2,18p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
         -*) die "unknown option: $arg (see --help)" ;;
         *) [ -z "$version" ] || die "only one version, please."; version="$arg" ;;
     esac
@@ -70,6 +71,8 @@ xcrun notarytool history --keychain-profile "$NOTARY_PROFILE" > /dev/null 2>&1 \
 if [ "$dry_run" -eq 0 ]; then
     gh auth status > /dev/null 2>&1 || die "gh is not signed in. Run: gh auth login"
     ! gh release view "$tag" --repo "$REPO" > /dev/null 2>&1 || die "$REPO already has $tag."
+    ! git ls-remote --exit-code --tags origin "refs/tags/$tag" > /dev/null 2>&1 \
+        || die "The tag $tag already exists on origin."
 fi
 
 work="$(mktemp -d)"
@@ -200,9 +203,8 @@ if [ "$dry_run" -eq 1 ]; then
 fi
 
 say "Publishing $tag"
-git tag "$tag" HEAD
-git push --quiet origin "$tag"
-gh release create "$tag" "$dmg" "$out/appcast.xml" --repo "$REPO" --verify-tag --latest \
+gh release create "$tag" "$dmg" "$out/appcast.xml" --repo "$REPO" --latest \
+    --target "$(git rev-parse HEAD)" \
     --title "Mixr $version" \
     --notes "Mixr $version (build $build). Open Mixr.dmg and drag Mixr to Applications. Installed copies update from the menu: Check for Updates…" \
     > /dev/null
