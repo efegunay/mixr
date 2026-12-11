@@ -134,13 +134,19 @@ final class ControlService: ControlTarget {
     /// Absolute mute, or a push-to-talk lease (`holdSeconds`, only with `muted == false`) that
     /// `InputMuteController` ends by itself.
     func setInputMuted(_ muted: Bool, holdSeconds: Double?, session: Int) -> Result<ControlInput, ControlErrorCode> {
+        setInputMuted(muted, holdSeconds: holdSeconds, holdID: nil, session: session)
+    }
+
+    /// `holdID` names the press a lease belongs to (deckOS protocol.md 9.2, review B2).
+    func setInputMuted(_ muted: Bool, holdSeconds: Double?, holdID: Int?,
+                       session: Int) -> Result<ControlInput, ControlErrorCode> {
         input.refresh()
         guard input.canMute else { return .failure(.notSupported) }
         let ok: Bool
         if let holdSeconds, !muted {
-            ok = input.hold(owner: session, lease: holdSeconds)
+            ok = input.hold(owner: session, holdID: holdID, lease: holdSeconds)
         } else {
-            ok = input.setMuted(muted)
+            ok = input.setMuted(muted, sender: session)
         }
         return ok ? .success(controlInput) : .failure(.notSupported)
     }

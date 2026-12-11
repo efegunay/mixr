@@ -17,6 +17,9 @@ protocol ControlTarget: AnyObject {
     var controlInput: ControlInput { get }
     /// `holdSeconds`: a push-to-talk lease owned by `session` (`InputHold`).
     func setInputMuted(_ muted: Bool, holdSeconds: Double?, session: Int) -> Result<ControlInput, ControlErrorCode>
+    /// The same with the press id of a lease (`holdID`, deckOS protocol.md 9.2).
+    func setInputMuted(_ muted: Bool, holdSeconds: Double?, holdID: Int?,
+                       session: Int) -> Result<ControlInput, ControlErrorCode>
     /// A connection closed; a hold it owned ends (the microphone is muted).
     func sessionClosed(_ session: Int)
 }
@@ -28,6 +31,11 @@ extension ControlTarget {
         .failure(.notSupported)
     }
     func sessionClosed(_ session: Int) {}
+    /// Targets that do not track presses ignore `holdID`.
+    func setInputMuted(_ muted: Bool, holdSeconds: Double?, holdID: Int?,
+                       session: Int) -> Result<ControlInput, ControlErrorCode> {
+        setInputMuted(muted, holdSeconds: holdSeconds, session: session)
+    }
 }
 
 /// One client connection's protocol state: `hello` first, then requests; which event topics it
@@ -136,8 +144,8 @@ final class ControlSession {
             return output(target.setOutputMuted(muted))
         case .inputGet:
             return input(.success(target.controlInput))
-        case .inputSetMuted(let muted, let hold):
-            return input(target.setInputMuted(muted, holdSeconds: hold, session: id))
+        case .inputSetMuted(let muted, let hold, let holdID):
+            return input(target.setInputMuted(muted, holdSeconds: hold, holdID: holdID, session: id))
         case .subscribe(let new):
             topics = new
             let sorted = new.sorted { $0.rawValue < $1.rawValue }

@@ -100,8 +100,9 @@ enum ControlRequest: Equatable {
     case devicesList
     case subscribe(Set<ControlTopic>)
     case inputGet
-    /// `holdSeconds` only with `muted == false`: a push-to-talk lease (`InputHold`).
-    case inputSetMuted(muted: Bool, holdSeconds: Double?)
+    /// `holdSeconds` only with `muted == false`: a push-to-talk lease (`InputHold`). `holdID`
+    /// (only with `holdSeconds`) names the press: the same id renews, a larger one is a new press.
+    case inputSetMuted(muted: Bool, holdSeconds: Double?, holdID: Int? = nil)
 
     /// The request's wire `type`, echoed in the reply.
     var type: String {
@@ -171,7 +172,7 @@ enum ControlRequest: Equatable {
     private struct VolumeBody: Decodable { var volume: Float }
     private struct MutedBody: Decodable { var muted: Bool }
     private struct SubscribeBody: Decodable { var topics: [String] }
-    private struct InputMutedBody: Decodable { var muted: Bool; var holdSeconds: Double? }
+    private struct InputMutedBody: Decodable { var muted: Bool; var holdSeconds: Double?; var holdID: Int? }
 
     /// Reads one line (without the newline). Never throws: a bad line becomes `bad_message`.
     static func parse(_ line: Data) -> Parsed {
@@ -208,7 +209,11 @@ enum ControlRequest: Equatable {
                 if let hold = b.holdSeconds {
                     guard !b.muted, hold.isFinite, hold > 0, hold <= InputHold.maxLeaseSeconds else { return nil }
                 }
-                return .inputSetMuted(muted: b.muted, holdSeconds: b.holdSeconds)
+                // A press id belongs to a lease and is never negative.
+                if let holdID = b.holdID {
+                    guard b.holdSeconds != nil, holdID >= 0 else { return nil }
+                }
+                return .inputSetMuted(muted: b.muted, holdSeconds: b.holdSeconds, holdID: b.holdID)
             }
         case "app.setVolume":
             request = body(AppVolumeBody.self).flatMap { b in
