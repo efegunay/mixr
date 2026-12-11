@@ -111,6 +111,12 @@ mute and output, and the system output. Only apps of your own user account can c
 network port is opened. Changes made this way show up in Mixr's menu as usual. The format is
 described in deckOS `docs/protocol.md`, section 9.
 
+deckOS can also mute and unmute the default microphone (input device): a "microphones off" key,
+and push-to-talk, where the microphone is open only while the key is held. A push-to-talk hold is
+a short lease that deckOS keeps renewing; Mixr mutes the microphone again by itself when the
+renewals stop, when deckOS disconnects, or after 60 seconds at the latest. Microphones without a
+settable mute (some USB microphones) are reported as not supported.
+
 ## Start at login
 
 System Settings → General → **Login Items & Extensions** (macOS 14: **Login Items**) → **Open at Login** → **+** → choose
