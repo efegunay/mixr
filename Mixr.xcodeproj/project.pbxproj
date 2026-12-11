@@ -6,6 +6,10 @@
 	objectVersion = 77;
 	objects = {
 
+/* Begin PBXBuildFile section */
+		4D1A0000000000000000001D /* Sparkle in Frameworks */ = {isa = PBXBuildFile; productRef = 4D1A0000000000000000001E /* Sparkle */; };
+/* End PBXBuildFile section */
+
 /* Begin PBXFileReference section */
 		4D1A00000000000000000005 /* Mixr.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = Mixr.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		4D1A00000000000000000006 /* MixrTests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = MixrTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
@@ -53,6 +57,7 @@
 			isa = PBXFrameworksBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				4D1A0000000000000000001D /* Sparkle in Frameworks */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -104,6 +109,7 @@
 			);
 			name = Mixr;
 			packageProductDependencies = (
+				4D1A0000000000000000001E /* Sparkle */,
 			);
 			productName = Mixr;
 			productReference = 4D1A00000000000000000005 /* Mixr.app */;
@@ -159,6 +165,9 @@
 			);
 			mainGroup = 4D1A0000000000000000000C;
 			minimizedProjectReferenceProxies = 1;
+			packageReferences = (
+				4D1A0000000000000000001F /* XCRemoteSwiftPackageReference "Sparkle" */,
+			);
 			preferredProjectObjectVersion = 77;
 			productRefGroup = 4D1A0000000000000000000D /* Products */;
 			projectDirPath = "";
@@ -260,6 +269,7 @@
 					"@executable_path/../Frameworks",
 				);
 				MARKETING_VERSION = 0.1;
+				MIXR_SPARKLE_PUBLIC_KEY = "";
 				PRODUCT_BUNDLE_IDENTIFIER = dev.efegunay.Mixr;
 				PRODUCT_MODULE_NAME = MixrApp;
 				PRODUCT_NAME = "$(TARGET_NAME)";
@@ -284,6 +294,7 @@
 					"@executable_path/../Frameworks",
 				);
 				MARKETING_VERSION = 0.1;
+				MIXR_SPARKLE_PUBLIC_KEY = "";
 				PRODUCT_BUNDLE_IDENTIFIER = dev.efegunay.Mixr;
 				PRODUCT_MODULE_NAME = MixrApp;
 				PRODUCT_NAME = "$(TARGET_NAME)";
@@ -352,6 +363,25 @@
 			defaultConfigurationName = Release;
 		};
 /* End XCConfigurationList section */
+
+/* Begin XCRemoteSwiftPackageReference section */
+		4D1A0000000000000000001F /* XCRemoteSwiftPackageReference "Sparkle" */ = {
+			isa = XCRemoteSwiftPackageReference;
+			repositoryURL = "https://github.com/sparkle-project/Sparkle";
+			requirement = {
+				kind = exactVersion;
+				version = 2.10.1;
+			};
+		};
+/* End XCRemoteSwiftPackageReference section */
+
+/* Begin XCSwiftPackageProductDependency section */
+		4D1A0000000000000000001E /* Sparkle */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = 4D1A0000000000000000001F /* XCRemoteSwiftPackageReference "Sparkle" */;
+			productName = Sparkle;
+		};
+/* End XCSwiftPackageProductDependency section */
 	};
 	rootObject = 4D1A00000000000000000001 /* Project object */;
 }

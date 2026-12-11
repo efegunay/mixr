@@ -5,6 +5,8 @@ import SwiftUI
 /// menu-style footer.
 struct MenuContentView: View {
     let model: AppModel
+    /// "Check for Updates…" (Sparkle, MixrApp.swift); nil hides the row.
+    var checkForUpdates: (() -> Void)?
 
     /// About six app rows; past this the list scrolls instead of growing off screen.
     private let maxListHeight: CGFloat = 372
@@ -42,6 +44,10 @@ struct MenuContentView: View {
                 .padding(.horizontal, MenuMetrics.outerPadding)
                 .padding(.vertical, 6)
 
+            if let checkForUpdates {
+                MenuItemButton(title: "Check for Updates…", action: checkForUpdates)
+                    .padding(.horizontal, MenuMetrics.innerPadding)
+            }
             MenuItemButton(title: "Quit Mixr", shortcut: "⌘Q") {
                 NSApplication.shared.terminate(nil)
             }
