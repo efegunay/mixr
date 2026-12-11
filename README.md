@@ -154,3 +154,7 @@ git push origin v0.1.0
 
 - Code layout: `Mixr/CoreAudio` (HAL helpers), `Mixr/Audio` (taps, volume, routing, saved settings),
   `Mixr/Apps` (running audio apps), `Mixr/Permission`, `Mixr/UI` (SwiftUI menu).
+
+## License
+
+[MIT](LICENSE).
