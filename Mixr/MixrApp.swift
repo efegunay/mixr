@@ -58,14 +58,15 @@ final class AppModel {
         NSWorkspace.shared.notificationCenter.addObserver(
             forName: NSWorkspace.didWakeNotification, object: nil, queue: .main
         ) { _ in
+            // A push-to-talk hold does not survive sleep (its lease clock stood still).
+            MainActor.assumeIsolated { inputMute.didWake() }
             DispatchQueue.main.asyncAfter(deadline: .now() + 2) {
                 MainActor.assumeIsolated { volumes.rebuildAll() }
             }
         }
         // Unit tests run inside the app; they start their own servers on temporary sockets.
-        let input = inputMute
         let control = ControlService(permission: permission, monitor: monitor, volumes: volumes,
-                                     outputs: outputs, outputVolume: outputVolume, input: input)
+                                     outputs: outputs, outputVolume: outputVolume, input: inputMute)
         self.control = control
         if ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] == nil {
             control.start()

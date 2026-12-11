@@ -53,6 +53,13 @@ final class InputMuteTests: XCTestCase {
         XCTAssertEqual(h.closed(owner: 2), .mute)
     }
 
+    func testTakeoverKeepsCountingTowardsTheCap() {
+        var h = InputHold()
+        _ = h.hold(owner: 1, lease: 10, now: 0)
+        _ = h.hold(owner: 2, lease: 10, now: 55)
+        XCTAssertEqual(h.deadline, InputHold.maxHoldSeconds, "two clients taking turns still stop at 60 s")
+    }
+
     // MARK: Wire
 
     private func line(_ json: String) -> Data { Data(json.utf8) }

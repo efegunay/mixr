@@ -19,25 +19,37 @@ final class InputMuteController {
     @ObservationIgnored private var device = AudioObjectID(kAudioObjectUnknown)
     @ObservationIgnored private var listener: AudioObjectPropertyListenerBlock?
     @ObservationIgnored private var inputHold = InputHold()
+    /// The device a hold unmuted; it is the one muted again, even if the default input changed.
+    @ObservationIgnored private var heldDevice = AudioObjectID(kAudioObjectUnknown)
     @ObservationIgnored private var timer: Timer?
     @ObservationIgnored private let logger = Logger(subsystem: "dev.efegunay.Mixr", category: "InputMute")
 
     private static var now: Double { ProcessInfo.processInfo.systemUptime }
 
     /// Re-reads the default input device and its mute. Moves the listener when the device changed.
+    /// A hold on the previous default ends: that microphone is muted again at once (K7).
     func refresh() {
         let current = (try? AudioObjectID.defaultInputDevice()) ?? AudioObjectID(kAudioObjectUnknown)
         if current != device {
             removeListener()
             device = current
             addListener()
+            if inputHold.isActive, heldDevice != current {
+                inputHold.release()
+                muteHeldDevice()
+                schedule()
+            }
         }
         readValues()
     }
 
     /// An absolute mute or unmute; ends any push-to-talk hold.
     func setMuted(_ muted: Bool) -> Bool {
+        let wasHeld = inputHold.isActive
         inputHold.release()
+        if wasHeld, muted { muteHeldDevice() }
+        heldDevice = AudioObjectID(kAudioObjectUnknown)
+        schedule()
         return apply(muted: muted)
     }
 
@@ -45,10 +57,20 @@ final class InputMuteController {
     func hold(owner: Int, lease: Double) -> Bool {
         refresh()
         guard canMute else { return false }
+        let wasActive = inputHold.isActive
         switch inputHold.hold(owner: owner, lease: lease, now: Self.now) {
-        case .unmute: if !apply(muted: false) { return false }
-        case .mute: _ = apply(muted: true)
-        case .none: break
+        case .unmute:
+            if !wasActive || heldDevice != device {
+                guard apply(muted: false) else {
+                    // Nothing was opened: no hold to keep.
+                    inputHold.release()
+                    schedule()
+                    return false
+                }
+                heldDevice = device
+            }
+        case .mute, .none:
+            break
         }
         schedule()
         return true
@@ -56,13 +78,34 @@ final class InputMuteController {
 
     /// The connection `owner` closed: its hold ends and the microphone is muted.
     func closed(owner: Int) {
-        if inputHold.closed(owner: owner) == .mute { _ = apply(muted: true) }
+        if inputHold.closed(owner: owner) == .mute { muteHeldDevice() }
+        schedule()
+    }
+
+    /// After sleep the lease clock stood still: a hold that was open is ended at wake.
+    func didWake() {
+        guard inputHold.isActive else { return }
+        inputHold.release()
+        muteHeldDevice()
         schedule()
     }
 
     private func tick() {
-        if inputHold.tick(now: Self.now) == .mute { _ = apply(muted: true) }
+        if inputHold.tick(now: Self.now) == .mute { muteHeldDevice() }
         schedule()
+    }
+
+    /// Mutes the device the hold unmuted, which may no longer be the default input.
+    private func muteHeldDevice() {
+        let target = heldDevice
+        heldDevice = AudioObjectID(kAudioObjectUnknown)
+        guard target != kAudioObjectUnknown else { return }
+        do {
+            try target.setInputMuted(true)
+        } catch {
+            logger.error("\(String(describing: error), privacy: .public)")
+        }
+        readValues()
     }
 
     private func schedule() {

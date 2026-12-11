@@ -6,8 +6,9 @@ import os
 /// the menu uses (`VolumeController`, `OutputVolumeController`), so the API adds no second
 /// audio path and the menu always shows what a client set.
 ///
-/// Events: watches the app list, per-app settings, the output volume and the device list with
-/// Observation and sends `apps.changed`, `output.changed` or `devices.changed` to subscribed
+/// Events: watches the app list, per-app settings, the output volume, the device list and the
+/// microphone mute with Observation and sends `apps.changed`, `output.changed`,
+/// `devices.changed` or `input.changed` to subscribed
 /// clients when what they would read changed (coalesced to one send per main-queue turn).
 @MainActor
 final class ControlService: ControlTarget {

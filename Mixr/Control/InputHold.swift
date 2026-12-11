@@ -39,7 +39,13 @@ struct InputHold: Equatable {
             expiresAt = min(now + lease, startedAt + Self.maxHoldSeconds)
             return .unmute
         }
-        // A new hold, or another connection takes it over.
+        // Another connection takes an open hold over: the 60 s cap keeps counting.
+        if isActive {
+            self.owner = owner
+            expiresAt = min(now + lease, startedAt + Self.maxHoldSeconds)
+            return .unmute
+        }
+        // A new hold.
         self.owner = owner
         startedAt = now
         expiresAt = now + min(lease, Self.maxHoldSeconds)
