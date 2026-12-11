@@ -157,3 +157,7 @@ deckOS `docs/release.md` says), tags `v<version>` and publishes both to this rep
 Installed copies check `https://github.com/efegunay/mixr/releases/latest/download/appcast.xml`.
 The feed and the .dmg must verify against the copy's built-in key, or Sparkle refuses them
 (deckOS `docs/security.md` 14.2). The build number is the commit count of `main`.
+
+## License
+
+[MIT](LICENSE).
