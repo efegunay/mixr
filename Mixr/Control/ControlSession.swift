@@ -13,6 +13,21 @@ protocol ControlTarget: AnyObject {
     func setOutput(_ uid: String?, appID: String) -> Result<ControlApp, ControlErrorCode>
     func setOutputVolume(_ volume: Float) -> Result<ControlOutput, ControlErrorCode>
     func setOutputMuted(_ muted: Bool) -> Result<ControlOutput, ControlErrorCode>
+    /// The default input device (push-to-talk, deckOS protocol.md 9.2).
+    var controlInput: ControlInput { get }
+    /// `holdSeconds`: a push-to-talk lease owned by `session` (`InputHold`).
+    func setInputMuted(_ muted: Bool, holdSeconds: Double?, session: Int) -> Result<ControlInput, ControlErrorCode>
+    /// A connection closed; a hold it owned ends (the microphone is muted).
+    func sessionClosed(_ session: Int)
+}
+
+/// Targets without a microphone control (older fakes): `input.*` is `not_supported`.
+extension ControlTarget {
+    var controlInput: ControlInput { ControlInput(name: nil, muted: false, canMute: false, held: false) }
+    func setInputMuted(_ muted: Bool, holdSeconds: Double?, session: Int) -> Result<ControlInput, ControlErrorCode> {
+        .failure(.notSupported)
+    }
+    func sessionClosed(_ session: Int) {}
 }
 
 /// One client connection's protocol state: `hello` first, then requests; which event topics it
@@ -29,10 +44,20 @@ final class ControlSession {
     private(set) var topics: Set<ControlTopic> = []
     private weak var target: ControlTarget?
     private let serverName: String
+    /// Identifies this connection as the owner of a push-to-talk hold.
+    let id: Int
+    private static var nextID = 1
 
     init(target: ControlTarget, serverName: String = ControlSession.defaultServerName) {
         self.target = target
         self.serverName = serverName
+        id = Self.nextID
+        Self.nextID += 1
+    }
+
+    /// The connection closed: a microphone hold it owned ends at once (`InputHold`).
+    func closed() {
+        target?.sessionClosed(id)
     }
 
     nonisolated static var defaultServerName: String {
@@ -75,6 +100,13 @@ final class ControlSession {
             case .failure(let code): return ControlReply.error(code, re: re)
             }
         }
+        func input(_ result: Result<ControlInput, ControlErrorCode>) -> Data {
+            switch result {
+            case .success(let i):
+                return ControlReply.line(type: type, re: re, body: ControlReply.InputBody(input: i))
+            case .failure(let code): return ControlReply.error(code, re: re)
+            }
+        }
         func output(_ result: Result<ControlOutput, ControlErrorCode>) -> Data {
             switch result {
             case .success(let o):
@@ -102,6 +134,10 @@ final class ControlSession {
             return output(target.setOutputVolume(volume))
         case .outputSetMuted(let muted):
             return output(target.setOutputMuted(muted))
+        case .inputGet:
+            return input(.success(target.controlInput))
+        case .inputSetMuted(let muted, let hold):
+            return input(target.setInputMuted(muted, holdSeconds: hold, session: id))
         case .subscribe(let new):
             topics = new
             let sorted = new.sorted { $0.rawValue < $1.rawValue }
@@ -125,6 +161,9 @@ final class ControlSession {
         case .devices:
             return ControlReply.line(type: "devices.changed", re: nil,
                                      body: ControlReply.DevicesBody(devices: target.controlDevices))
+        case .input:
+            return ControlReply.line(type: "input.changed", re: nil,
+                                     body: ControlReply.InputBody(input: target.controlInput))
         }
     }
 }

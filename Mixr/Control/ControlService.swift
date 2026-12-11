@@ -16,18 +16,20 @@ final class ControlService: ControlTarget {
     private let volumes: VolumeController
     private let outputs: OutputDeviceMonitor
     private let outputVolume: OutputVolumeController
+    private let input: InputMuteController
     private var server: ControlServer?
     private var lastSent: [ControlTopic: Data] = [:]
     private var publishScheduled = false
     private let logger = Logger(subsystem: "dev.efegunay.Mixr", category: "ControlService")
 
     init(permission: AudioCapturePermission, monitor: AudioAppMonitor, volumes: VolumeController,
-         outputs: OutputDeviceMonitor, outputVolume: OutputVolumeController) {
+         outputs: OutputDeviceMonitor, outputVolume: OutputVolumeController, input: InputMuteController) {
         self.permission = permission
         self.monitor = monitor
         self.volumes = volumes
         self.outputs = outputs
         self.outputVolume = outputVolume
+        self.input = input
     }
 
     func start(socketURL: URL = ControlAPI.defaultSocketURL) {
@@ -120,6 +122,30 @@ final class ControlService: ControlTarget {
         guard outputVolume.canMute else { return .failure(.notSupported) }
         if outputVolume.isMuted != muted { outputVolume.toggleMute() }
         return .success(controlOutput)
+    }
+
+    // MARK: Microphone (deckOS protocol.md 9.2 `input.*`)
+
+    var controlInput: ControlInput {
+        ControlInput(name: input.deviceName, muted: input.isMuted, canMute: input.canMute, held: input.isHeld)
+    }
+
+    /// Absolute mute, or a push-to-talk lease (`holdSeconds`, only with `muted == false`) that
+    /// `InputMuteController` ends by itself.
+    func setInputMuted(_ muted: Bool, holdSeconds: Double?, session: Int) -> Result<ControlInput, ControlErrorCode> {
+        input.refresh()
+        guard input.canMute else { return .failure(.notSupported) }
+        let ok: Bool
+        if let holdSeconds, !muted {
+            ok = input.hold(owner: session, lease: holdSeconds)
+        } else {
+            ok = input.setMuted(muted)
+        }
+        return ok ? .success(controlInput) : .failure(.notSupported)
+    }
+
+    func sessionClosed(_ session: Int) {
+        input.closed(owner: session)
     }
 
     // MARK: Events

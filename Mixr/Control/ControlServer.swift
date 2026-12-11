@@ -276,6 +276,7 @@ final class ControlConnection {
         readSource?.cancel()
         writeSource = nil
         readSource = nil
+        session.closed()
         onClose()
     }
 

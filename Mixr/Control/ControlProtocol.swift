@@ -46,7 +46,7 @@ enum ControlErrorCode: String, Codable, Equatable, Error {
 }
 
 enum ControlTopic: String, Codable, CaseIterable {
-    case apps, output, devices
+    case apps, output, devices, input
 }
 
 /// One app playing audio, as the API shows it.
@@ -72,6 +72,16 @@ struct ControlOutput: Codable, Equatable {
     var canMute: Bool
 }
 
+/// The system default input device (microphone), for push-to-talk (deckOS protocol.md 9.2).
+struct ControlInput: Codable, Equatable {
+    var name: String?
+    var muted: Bool
+    /// The device has a settable input mute; false = `not_supported` for `input.setMuted`.
+    var canMute: Bool
+    /// A push-to-talk hold keeps it unmuted right now (`InputHold`).
+    var held: Bool
+}
+
 struct ControlDevice: Codable, Equatable {
     var uid: String
     var name: String
@@ -89,6 +99,9 @@ enum ControlRequest: Equatable {
     case outputSetMuted(Bool)
     case devicesList
     case subscribe(Set<ControlTopic>)
+    case inputGet
+    /// `holdSeconds` only with `muted == false`: a push-to-talk lease (`InputHold`).
+    case inputSetMuted(muted: Bool, holdSeconds: Double?)
 
     /// The request's wire `type`, echoed in the reply.
     var type: String {
@@ -103,6 +116,8 @@ enum ControlRequest: Equatable {
         case .outputSetMuted: return "output.setMuted"
         case .devicesList: return "devices.list"
         case .subscribe: return "subscribe"
+        case .inputGet: return "input.get"
+        case .inputSetMuted: return "input.setMuted"
         }
     }
 
@@ -156,6 +171,7 @@ enum ControlRequest: Equatable {
     private struct VolumeBody: Decodable { var volume: Float }
     private struct MutedBody: Decodable { var muted: Bool }
     private struct SubscribeBody: Decodable { var topics: [String] }
+    private struct InputMutedBody: Decodable { var muted: Bool; var holdSeconds: Double? }
 
     /// Reads one line (without the newline). Never throws: a bad line becomes `bad_message`.
     static func parse(_ line: Data) -> Parsed {
@@ -185,6 +201,15 @@ enum ControlRequest: Equatable {
         case "apps.list": request = noBody() ? .appsList : nil
         case "devices.list": request = noBody() ? .devicesList : nil
         case "output.get": request = noBody() ? .outputGet : nil
+        case "input.get": request = noBody() ? .inputGet : nil
+        case "input.setMuted":
+            request = body(InputMutedBody.self).flatMap { b in
+                // A lease only opens the microphone, and only for a short, finite time.
+                if let hold = b.holdSeconds {
+                    guard !b.muted, hold.isFinite, hold > 0, hold <= InputHold.maxLeaseSeconds else { return nil }
+                }
+                return .inputSetMuted(muted: b.muted, holdSeconds: b.holdSeconds)
+            }
         case "app.setVolume":
             request = body(AppVolumeBody.self).flatMap { b in
                 guard isShort(b.appID), b.volume.isFinite else { return nil }
@@ -245,6 +270,7 @@ enum ControlReply {
     struct AppBody: Encodable, Equatable { var app: ControlApp }
     struct OutputBody: Encodable, Equatable { var output: ControlOutput }
     struct DevicesBody: Encodable, Equatable { var devices: [ControlDevice] }
+    struct InputBody: Encodable, Equatable { var input: ControlInput }
     struct TopicsBody: Encodable, Equatable { var topics: [ControlTopic] }
     struct ErrorBody: Encodable, Equatable { var code: ControlErrorCode }
 
