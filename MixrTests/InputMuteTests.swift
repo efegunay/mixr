@@ -112,10 +112,12 @@ final class InputMuteTests: XCTestCase {
     }
 
     func testTargetWithoutMicrophoneSaysNotSupported() throws {
-        let session = ControlSession(target: FakeTarget(), serverName: "Mixr/test")
+        let target = FakeTarget()  // the session holds its target weakly
+        let session = ControlSession(target: target, serverName: "Mixr/test")
         _ = session.handle(line(#"{"type":"hello","id":0,"body":{"api":{"min":1,"max":1}}}"#))
         let reply = try object(session.handle(line(#"{"type":"input.setMuted","id":1,"body":{"muted":true}}"#)).lines[0])
         XCTAssertEqual((reply["body"] as? [String: Any])?["code"] as? String, "not_supported")
+        withExtendedLifetime(target) {}
     }
 }
 
