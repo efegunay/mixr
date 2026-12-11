@@ -32,6 +32,9 @@ struct InputHold: Equatable {
     /// elsewhere) while their key may still be down: their renewals open nothing until they send an
     /// absolute mute themselves (their key up).
     private var blocked: Set<Int> = []
+    /// Every connection that held the current hold (takeovers included). When the hold ends, the
+    /// ones that did not end it themselves are blocked like above, so none of them reopens it.
+    private var holders: Set<Int> = []
 
     /// A hold is open right now.
     var isActive: Bool { owner != nil && !spent }
@@ -47,6 +50,7 @@ struct InputHold: Equatable {
         if self.owner == owner, self.holdID == holdID {
             // A renewal. After the hold ran out it stays muted until a release.
             guard !spent else { return .none }
+            holders.insert(owner)
             expiresAt = min(now + lease, startedAt + Self.maxHoldSeconds)
             return .unmute
         }
@@ -59,12 +63,14 @@ struct InputHold: Equatable {
         }
         // Another connection takes an open hold over: the 60 s cap keeps counting.
         if isActive {
+            holders.insert(owner)
             self.owner = owner
             self.holdID = holdID
             expiresAt = min(now + lease, startedAt + Self.maxHoldSeconds)
             return .unmute
         }
         // A new hold.
+        holders = [owner]
         self.owner = owner
         self.holdID = holdID
         startedAt = now
@@ -75,6 +81,7 @@ struct InputHold: Equatable {
 
     /// The owner's own absolute `input.setMuted` without a lease (its key up): ends any hold.
     mutating func release() {
+        holders = []
         owner = nil
         holdID = nil
         spent = false
@@ -84,13 +91,23 @@ struct InputHold: Equatable {
     /// it came from Mixr itself. Ends any hold. A sender's own mute also lifts its block.
     mutating func release(by sender: Int?) {
         if let sender { blocked.remove(sender) }
-        if owner == sender { release() } else { revoke() }
+        end(except: sender)
     }
 
-    /// The hold is ended for its owner (wake, input change, a mute from elsewhere): later renewals
-    /// of that press never reopen the microphone (deckOS review B2).
+    /// The hold is ended for its holders (wake, input change, a mute from elsewhere): later
+    /// renewals of that press never reopen the microphone (deckOS review B2).
     mutating func revoke() {
-        if let owner, holdID == nil { blocked.insert(owner) }
+        end(except: nil)
+    }
+
+    /// Ends the hold. Every connection that held it, except `sender` (whose own mute is its key
+    /// up), is blocked until it sends an absolute mute: a client without `holdID` (or one that
+    /// leaves it out) cannot reopen it with its next renewal. Clients with `holdID` are refused by
+    /// `lastHoldID` anyway.
+    private mutating func end(except sender: Int?) {
+        if owner != nil {
+            blocked.formUnion(holders.subtracting(sender.map { [$0] } ?? []))
+        }
         release()
     }
 
@@ -107,7 +124,7 @@ struct InputHold: Equatable {
         blocked.remove(owner)
         guard self.owner == owner else { return .none }
         let wasActive = isActive
-        release()
+        end(except: owner)
         return wasActive ? .mute : .none
     }
 }

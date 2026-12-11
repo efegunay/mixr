@@ -155,3 +155,37 @@ private final class PressTarget: ControlTarget {
         return .success(controlInput)
     }
 }
+
+/// Several connections without `holdID` (review B2, "no new implicit open path").
+@MainActor
+final class InputHoldStaleConnectionsTests: XCTestCase {
+    func testRevokeBlocksEveryOlderHolder() {
+        var h = InputHold()
+        _ = h.hold(owner: 1, lease: 3, now: 0)
+        _ = h.hold(owner: 2, lease: 3, now: 1)               // takes it over
+        h.revoke()
+        XCTAssertEqual(h.hold(owner: 1, lease: 3, now: 2), .none)
+        XCTAssertEqual(h.hold(owner: 2, lease: 3, now: 2), .none)
+        XCTAssertFalse(h.isActive)
+    }
+
+    func testOlderHolderBlockedWhenANewerClientTookOver() {
+        var h = InputHold()
+        _ = h.hold(owner: 1, lease: 3, now: 0)
+        _ = h.hold(owner: 2, holdID: 1, lease: 3, now: 1)
+        h.revoke()
+        XCTAssertEqual(h.hold(owner: 1, lease: 3, now: 2), .none)
+        XCTAssertEqual(h.hold(owner: 2, lease: 3, now: 2), .none, "leaving holdID out does not help")
+    }
+
+    func testKeyUpOfTheOwnerBlocksTheOtherHolders() {
+        var h = InputHold()
+        _ = h.hold(owner: 1, lease: 3, now: 0)
+        _ = h.hold(owner: 2, lease: 3, now: 1)
+        h.release(by: 2)
+        XCTAssertEqual(h.hold(owner: 1, lease: 3, now: 2), .none, "its renewal is no new press")
+        XCTAssertEqual(h.hold(owner: 2, lease: 3, now: 3), .unmute, "the one that let go can press again")
+        h.release(by: 1)                                      // 1's key up lifts its block
+        XCTAssertEqual(h.hold(owner: 1, lease: 3, now: 4), .unmute)
+    }
+}
