@@ -6,16 +6,6 @@
 	objectVersion = 77;
 	objects = {
 
-/* Begin PBXContainerItemProxy section */
-		4D1A00000000000000000004 /* PBXContainerItemProxy */ = {
-			isa = PBXContainerItemProxy;
-			containerPortal = 4D1A00000000000000000001 /* Project object */;
-			proxyType = 1;
-			remoteGlobalIDString = 4D1A00000000000000000002;
-			remoteInfo = Mixr;
-		};
-/* End PBXContainerItemProxy section */
-
 /* Begin PBXFileReference section */
 		4D1A00000000000000000005 /* Mixr.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = Mixr.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		4D1A00000000000000000006 /* MixrTests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = MixrTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
@@ -30,6 +20,15 @@
 			);
 			target = 4D1A00000000000000000002 /* Mixr */;
 		};
+		4D1A0000000000000000001C /* Exceptions for "Mixr" folder in "MixrTests" target */ = {
+			isa = PBXFileSystemSynchronizedBuildFileExceptionSet;
+			membershipExceptions = (
+				Info.plist,
+				MixrApp.swift,
+				"Support/Mixr-Bridging-Header.h",
+			);
+			target = 4D1A00000000000000000003 /* MixrTests */;
+		};
 /* End PBXFileSystemSynchronizedBuildFileExceptionSet section */
 
 /* Begin PBXFileSystemSynchronizedRootGroup section */
@@ -37,6 +36,7 @@
 			isa = PBXFileSystemSynchronizedRootGroup;
 			exceptions = (
 				4D1A00000000000000000007 /* Exceptions for "Mixr" folder in "Mixr" target */,
+				4D1A0000000000000000001C /* Exceptions for "Mixr" folder in "MixrTests" target */,
 			);
 			path = Mixr;
 			sourceTree = "<group>";
@@ -120,9 +120,9 @@
 			buildRules = (
 			);
 			dependencies = (
-				4D1A00000000000000000011 /* PBXTargetDependency */,
 			);
 			fileSystemSynchronizedGroups = (
+				4D1A00000000000000000008 /* Mixr */,
 				4D1A00000000000000000009 /* MixrTests */,
 			);
 			name = MixrTests;
@@ -147,7 +147,6 @@
 					};
 					4D1A00000000000000000003 = {
 						CreatedOnToolsVersion = 16.0;
-						TestTargetID = 4D1A00000000000000000002;
 					};
 				};
 			};
@@ -204,14 +203,6 @@
 			runOnlyForDeploymentPostprocessing = 0;
 		};
 /* End PBXSourcesBuildPhase section */
-
-/* Begin PBXTargetDependency section */
-		4D1A00000000000000000011 /* PBXTargetDependency */ = {
-			isa = PBXTargetDependency;
-			target = 4D1A00000000000000000002 /* Mixr */;
-			targetProxy = 4D1A00000000000000000004 /* PBXContainerItemProxy */;
-		};
-/* End PBXTargetDependency section */
 
 /* Begin XCBuildConfiguration section */
 		4D1A00000000000000000016 /* Debug */ = {
@@ -270,6 +261,7 @@
 				);
 				MARKETING_VERSION = 0.1;
 				PRODUCT_BUNDLE_IDENTIFIER = dev.efegunay.Mixr;
+				PRODUCT_MODULE_NAME = MixrApp;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SWIFT_OBJC_BRIDGING_HEADER = "Mixr/Support/Mixr-Bridging-Header.h";
 			};
@@ -293,6 +285,7 @@
 				);
 				MARKETING_VERSION = 0.1;
 				PRODUCT_BUNDLE_IDENTIFIER = dev.efegunay.Mixr;
+				PRODUCT_MODULE_NAME = MixrApp;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SWIFT_OBJC_BRIDGING_HEADER = "Mixr/Support/Mixr-Bridging-Header.h";
 			};
@@ -301,30 +294,30 @@
 		4D1A0000000000000000001A /* Debug */ = {
 			isa = XCBuildConfiguration;
 			buildSettings = {
-				BUNDLE_LOADER = "$(TEST_HOST)";
 				CODE_SIGN_IDENTITY = "-";
 				CODE_SIGN_STYLE = Automatic;
 				CURRENT_PROJECT_VERSION = 1;
 				GENERATE_INFOPLIST_FILE = YES;
 				MARKETING_VERSION = 0.1;
 				PRODUCT_BUNDLE_IDENTIFIER = dev.efegunay.MixrTests;
+				PRODUCT_MODULE_NAME = Mixr;
 				PRODUCT_NAME = "$(TARGET_NAME)";
-				TEST_HOST = "$(BUILT_PRODUCTS_DIR)/Mixr.app/Contents/MacOS/Mixr";
+				SWIFT_OBJC_BRIDGING_HEADER = "Mixr/Support/Mixr-Bridging-Header.h";
 			};
 			name = Debug;
 		};
 		4D1A0000000000000000001B /* Release */ = {
 			isa = XCBuildConfiguration;
 			buildSettings = {
-				BUNDLE_LOADER = "$(TEST_HOST)";
 				CODE_SIGN_IDENTITY = "-";
 				CODE_SIGN_STYLE = Automatic;
 				CURRENT_PROJECT_VERSION = 1;
 				GENERATE_INFOPLIST_FILE = YES;
 				MARKETING_VERSION = 0.1;
 				PRODUCT_BUNDLE_IDENTIFIER = dev.efegunay.MixrTests;
+				PRODUCT_MODULE_NAME = Mixr;
 				PRODUCT_NAME = "$(TARGET_NAME)";
-				TEST_HOST = "$(BUILT_PRODUCTS_DIR)/Mixr.app/Contents/MacOS/Mixr";
+				SWIFT_OBJC_BRIDGING_HEADER = "Mixr/Support/Mixr-Bridging-Header.h";
 			};
 			name = Release;
 		};
