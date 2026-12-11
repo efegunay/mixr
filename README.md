@@ -13,7 +13,17 @@ Requires **macOS 14.2 or newer**.
 
 ## Install
 
-### Option 1: one command (build from source, recommended)
+### Option 1: download (recommended, no Xcode)
+
+Download **Mixr.dmg** from the [latest release](https://github.com/efegunay/mixr/releases/latest),
+open it and drag Mixr to Applications. It is signed with Developer ID and notarized by Apple, so
+it opens without warnings. Updates come inside the app: Mixr menu → **Check for Updates…** (it
+also checks once a day and always asks before installing).
+
+Moving from an older ad-hoc build (scripts/install.sh, the old cask): macOS sees the signed copy
+as a new app once, so allow **Screen & System Audio Recording** again when asked.
+
+### Option 1b: one command (build from source)
 
 Needs **Xcode 16 or newer** (from the App Store; open it once so it finishes setup).
 Paste this into Terminal:
@@ -24,7 +34,8 @@ curl -fsSL https://raw.githubusercontent.com/efegunay/mixr/main/scripts/install.
 
 The script clones the repo into a temporary folder, builds a Release build, quits Mixr if it is
 running, copies `Mixr.app` to `/Applications` and opens it. Because the app is built on your Mac,
-Gatekeeper does not block it. Run the same command again to update.
+Gatekeeper does not block it. Run the same command again to update (a copy built this way does
+not update itself).
 
 Already have a clone? Run `./scripts/install.sh` from the repo folder instead.
 To install somewhere else, set `MIXR_INSTALL_DIR`, e.g.
@@ -50,17 +61,9 @@ The cask lives in this repo (`Casks/mixr.rb`), so the tap uses the repo URL. Ins
 full name `efegunay/mixr/mixr` also marks the cask as trusted, which Homebrew 6 asks for with
 third-party taps.
 
-Mixr is ad-hoc signed, not notarized by Apple, so macOS blocks the first launch of a downloaded
-copy. Remove the download flag once:
+The cask installs the same notarized Mixr.dmg as Option 1.
 
-```sh
-xattr -dr com.apple.quarantine /Applications/Mixr.app
-```
-
-or open Mixr once, then click **Open Anyway** in System Settings → Privacy & Security.
-
-Update: `brew upgrade --cask --greedy mixr` (the cask follows the latest release, so `--greedy`
-is needed). Remove: `brew uninstall --cask mixr`.
+Update: Mixr's **Check for Updates…**, or `brew upgrade --cask --greedy mixr`. Remove: `brew uninstall --cask mixr`.
 
 ### Option 3: by hand in Xcode
 
@@ -133,16 +136,6 @@ System Settings → General → **Login Items & Extensions** (macOS 14: **Login 
    tccutil reset AudioCapture dev.efegunay.Mixr
    ```
 
-## Making a release (for the Homebrew install)
-
-Pushing a version tag builds `Mixr.zip` on GitHub Actions and attaches it to a GitHub release
-(`.github/workflows/release.yml`). The cask always downloads the latest release.
-
-```sh
-git tag v0.1.0
-git push origin v0.1.0
-```
-
 ## Development
 
 - Project: `Mixr.xcodeproj`, scheme `Mixr`. Sources in `Mixr/`, tests in `MixrTests/`.
@@ -154,3 +147,13 @@ git push origin v0.1.0
 
 - Code layout: `Mixr/CoreAudio` (HAL helpers), `Mixr/Audio` (taps, volume, routing, saved settings),
   `Mixr/Apps` (running audio apps), `Mixr/Permission`, `Mixr/UI` (SwiftUI menu).
+
+## Making a release (maintainer)
+
+On the Mac, from a clean, up-to-date `main`: `./scripts/release.sh [version] [--dry-run] [--install]`.
+It builds with Developer ID, notarizes and staples `Mixr.dmg`, signs it and a one-item Sparkle
+feed (`appcast.xml`) with the EdDSA key in the login Keychain (shared with deckOS; back it up as
+deckOS `docs/release.md` says), tags `v<version>` and publishes both to this repo's releases.
+Installed copies check `https://github.com/efegunay/mixr/releases/latest/download/appcast.xml`.
+The feed and the .dmg must verify against the copy's built-in key, or Sparkle refuses them
+(deckOS `docs/security.md` 14.2). The build number is the commit count of `main`.
