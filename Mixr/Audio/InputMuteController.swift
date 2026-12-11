@@ -27,7 +27,8 @@ final class InputMuteController {
     private static var now: Double { ProcessInfo.processInfo.systemUptime }
 
     /// Re-reads the default input device and its mute. Moves the listener when the device changed.
-    /// A hold on the previous default ends: that microphone is muted again at once (K7).
+    /// A hold on the previous default ends: that microphone is muted again at once (K7), and
+    /// later renewals of that press do not open the new default (deckOS review B2).
     func refresh() {
         let current = (try? AudioObjectID.defaultInputDevice()) ?? AudioObjectID(kAudioObjectUnknown)
         if current != device {
@@ -35,7 +36,7 @@ final class InputMuteController {
             device = current
             addListener()
             if inputHold.isActive, heldDevice != current {
-                inputHold.release()
+                inputHold.revoke()
                 muteHeldDevice()
                 schedule()
             }
@@ -43,22 +44,24 @@ final class InputMuteController {
         readValues()
     }
 
-    /// An absolute mute or unmute; ends any push-to-talk hold.
-    func setMuted(_ muted: Bool) -> Bool {
+    /// An absolute mute or unmute from control connection `sender` (nil: Mixr itself); ends any
+    /// push-to-talk hold, and a hold it ends for another press stays ended (deckOS review B2).
+    func setMuted(_ muted: Bool, sender: Int? = nil) -> Bool {
         let wasHeld = inputHold.isActive
-        inputHold.release()
+        inputHold.release(by: sender)
         if wasHeld, muted { muteHeldDevice() }
         heldDevice = AudioObjectID(kAudioObjectUnknown)
         schedule()
         return apply(muted: muted)
     }
 
-    /// Push-to-talk: unmute for `lease` seconds on behalf of `owner`; renewed by calling again.
-    func hold(owner: Int, lease: Double) -> Bool {
+    /// Push-to-talk: unmute for `lease` seconds on behalf of `owner`; renewed by calling again
+    /// with the same `holdID`. A renewal of a press that already ended changes nothing.
+    func hold(owner: Int, holdID: Int? = nil, lease: Double) -> Bool {
         refresh()
         guard canMute else { return false }
         let wasActive = inputHold.isActive
-        switch inputHold.hold(owner: owner, lease: lease, now: Self.now) {
+        switch inputHold.hold(owner: owner, holdID: holdID, lease: lease, now: Self.now) {
         case .unmute:
             if !wasActive || heldDevice != device {
                 guard apply(muted: false) else {
@@ -82,10 +85,11 @@ final class InputMuteController {
         schedule()
     }
 
-    /// After sleep the lease clock stood still: a hold that was open is ended at wake.
+    /// After sleep the lease clock stood still: a hold that was open is ended at wake, and a key
+    /// still down from before the sleep does not reopen it (deckOS review B2).
     func didWake() {
         guard inputHold.isActive else { return }
-        inputHold.release()
+        inputHold.revoke()
         muteHeldDevice()
         schedule()
     }
