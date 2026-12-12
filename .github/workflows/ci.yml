@@ -47,3 +47,12 @@ jobs:
             -derivedDataPath "$DERIVED" \
             CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" build-for-testing
           xcrun xctest "$DERIVED/Build/Products/Debug/MixrTests.xctest"
+      # The app icon must reach the bundle: actool turns Assets.xcassets/AppIcon into AppIcon.icns
+      # and sets CFBundleIconName, which Finder, the Dock and deckOS read.
+      - name: Check app icon
+        if: steps.proj.outputs.present == 'true'
+        env:
+          APP: ${{ runner.temp }}/DerivedData/Build/Products/Debug/Mixr.app
+        run: |
+          test -s "$APP/Contents/Resources/AppIcon.icns"
+          test "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIconName' "$APP/Contents/Info.plist")" = AppIcon
