@@ -23,6 +23,12 @@ final class SpectrumController {
     /// Starts or renews a lease; starts the app's tap when it is the first. The caller checked
     /// that taps are allowed.
     func start(app: AudioApp, leaseSeconds: Double, session: Int) -> Result<ControlSpectrum, ControlErrorCode> {
+        // A new helper process or a relaunch under the same ID: rebuild the tap so it hears it
+        // (same rule as VolumeController.appsChanged).
+        if let run = running[app.id], !Set(app.processObjectIDs).isSubset(of: run.tap.processObjectIDs) {
+            run.tap.stop()
+            running[app.id] = nil
+        }
         if running[app.id] == nil {
             let ring = SpectrumRing()
             let tap = ProcessTap(processObjectIDs: app.processObjectIDs, outputUID: nil, gain: 1, spectrum: ring)
