@@ -65,10 +65,15 @@ final class ProcessTap {
 
     static let aggregateUIDPrefix = "dev.efegunay.Mixr."
 
-    init(processObjectIDs: [AudioObjectID], outputUID: String?, gain: Float32) {
+    /// Set for an analysis tap (deckOS's spectrum): the app is not muted and keeps playing as
+    /// usual; Mixr only copies its audio into this ring and plays nothing.
+    let spectrum: SpectrumRing?
+
+    init(processObjectIDs: [AudioObjectID], outputUID: String?, gain: Float32, spectrum: SpectrumRing? = nil) {
         self.processObjectIDs = processObjectIDs
         self.outputUID = outputUID
         self.gain = GainBox(gain: AppVolume.clampedVolume(gain))
+        self.spectrum = spectrum
     }
 
     /// Takes effect within one IO buffer, ramped over that buffer to avoid clicks.
@@ -122,7 +127,8 @@ final class ProcessTap {
         description.name = "Mixr \(name)"
         description.isPrivate = true
         // Silent at the speakers only while Mixr reads the tap; normal audio returns if Mixr stops.
-        description.muteBehavior = .mutedWhenTapped
+        // An analysis tap leaves the app audible: Mixr plays nothing for it.
+        description.muteBehavior = spectrum == nil ? .mutedWhenTapped : .unmuted
 
         var id = AudioObjectID(kAudioObjectUnknown)
         let status = AudioHardwareCreateProcessTap(description, &id)
@@ -270,9 +276,9 @@ final class ProcessTap {
     private func startIO() throws {
         // nil queue: the HAL calls the block directly on its real-time IO thread.
         var procID: AudioDeviceIOProcID?
-        var status = AudioDeviceCreateIOProcIDWithBlock(
-            &procID, aggregateID, nil, GainRenderer.makeIOBlock(tapChannels: tapChannelCount, gain: gain)
-        )
+        let block = spectrum.map { SpectrumRenderer.makeIOBlock(tapChannels: tapChannelCount, ring: $0) }
+            ?? GainRenderer.makeIOBlock(tapChannels: tapChannelCount, gain: gain)
+        var status = AudioDeviceCreateIOProcIDWithBlock(&procID, aggregateID, nil, block)
         guard status == noErr, let procID else { throw CoreAudioError(status: status, operation: "AudioDeviceCreateIOProcIDWithBlock") }
         ioProcID = procID
         try disableDeviceInputStreams(procID: procID)

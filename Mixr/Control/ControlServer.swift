@@ -125,6 +125,13 @@ final class ControlServer {
         }
     }
 
+    /// Sends a line to one greeted connection (a spectrum frame to the client that leased it).
+    func send(_ line: Data, toSession id: Int) {
+        for connection in connections.values where connection.session.id == id && connection.session.isGreeted {
+            connection.write(line)
+        }
+    }
+
     private func resumeAccepting() {
         guard acceptPaused else { return }
         acceptPaused = false

@@ -20,8 +20,11 @@ protocol ControlTarget: AnyObject {
     /// The same with the press id of a lease (`holdID`, deckOS protocol.md 9.2).
     func setInputMuted(_ muted: Bool, holdSeconds: Double?, holdID: Int?,
                        session: Int) -> Result<ControlInput, ControlErrorCode>
-    /// A connection closed; a hold it owned ends (the microphone is muted).
+    /// A connection closed; a hold it owned ends (the microphone is muted), its spectrum lease too.
     func sessionClosed(_ session: Int)
+    /// Starts or renews `session`'s spectrum lease on one playing app (deckOS protocol.md 9.2).
+    func startSpectrum(appID: String, leaseSeconds: Double, session: Int) -> Result<ControlSpectrum, ControlErrorCode>
+    func stopSpectrum(session: Int)
 }
 
 /// Targets without a microphone control (older fakes): `input.*` is `not_supported`.
@@ -31,6 +34,10 @@ extension ControlTarget {
         .failure(.notSupported)
     }
     func sessionClosed(_ session: Int) {}
+    func startSpectrum(appID: String, leaseSeconds: Double, session: Int) -> Result<ControlSpectrum, ControlErrorCode> {
+        .failure(.notSupported)
+    }
+    func stopSpectrum(session: Int) {}
     /// Targets that do not track presses ignore `holdID`.
     func setInputMuted(_ muted: Bool, holdSeconds: Double?, holdID: Int?,
                        session: Int) -> Result<ControlInput, ControlErrorCode> {
@@ -146,6 +153,14 @@ final class ControlSession {
             return input(.success(target.controlInput))
         case .inputSetMuted(let muted, let hold, let holdID):
             return input(target.setInputMuted(muted, holdSeconds: hold, holdID: holdID, session: id))
+        case .spectrumStart(let appID, let seconds):
+            switch target.startSpectrum(appID: appID, leaseSeconds: seconds, session: id) {
+            case .success(let s): return ControlReply.line(type: type, re: re, body: ControlReply.SpectrumBody(spectrum: s))
+            case .failure(let code): return ControlReply.error(code, re: re)
+            }
+        case .spectrumStop:
+            target.stopSpectrum(session: id)
+            return ControlReply.line(type: type, re: re, body: ControlReply.EmptyBody())
         case .subscribe(let new):
             topics = new
             let sorted = new.sorted { $0.rawValue < $1.rawValue }
