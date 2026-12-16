@@ -21,6 +21,7 @@ final class ControlService: ControlTarget {
     private var server: ControlServer?
     private var lastSent: [ControlTopic: Data] = [:]
     private var publishScheduled = false
+    private let spectrum = SpectrumController()
     private let logger = Logger(subsystem: "dev.efegunay.Mixr", category: "ControlService")
 
     init(permission: AudioCapturePermission, monitor: AudioAppMonitor, volumes: VolumeController,
@@ -38,6 +39,7 @@ final class ControlService: ControlTarget {
         do {
             try server.start()
             self.server = server
+            spectrum.send = { [weak server] line, session in server?.send(line, toSession: session) }
             observe()
         } catch {
             // Mixr works as before without the API (e.g. a second copy is already running).
@@ -46,6 +48,7 @@ final class ControlService: ControlTarget {
     }
 
     func stop() {
+        spectrum.stopAll()
         server?.stop()
         server = nil
     }
@@ -153,6 +156,18 @@ final class ControlService: ControlTarget {
 
     func sessionClosed(_ session: Int) {
         input.closed(owner: session)
+        spectrum.stop(session: session)
+    }
+
+    // MARK: Spectrum (deckOS protocol.md 9.2 `spectrum.*`, security.md 8)
+
+    /// Only a playing app, and only with the audio capture permission, like every other tap.
+    func startSpectrum(appID: String, leaseSeconds: Double, session: Int) -> Result<ControlSpectrum, ControlErrorCode> {
+        playingApp(appID).flatMap { spectrum.start(app: $0, leaseSeconds: leaseSeconds, session: session) }
+    }
+
+    func stopSpectrum(session: Int) {
+        spectrum.stop(session: session)
     }
 
     // MARK: Events

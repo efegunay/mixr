@@ -82,6 +82,17 @@ struct ControlInput: Codable, Equatable {
     var held: Bool
 }
 
+/// What a spectrum lease delivers (deckOS protocol.md 9.2 `spectrum.*`): `spectrum.frame` events
+/// with `bands` levels 0...255 for `floorDB`...0 dBFS, bands spaced evenly in octaves.
+struct ControlSpectrum: Codable, Equatable {
+    var appID: String
+    var bands: Int
+    var lowHz: Double
+    var highHz: Double
+    var floorDB: Double
+    var fps: Int
+}
+
 struct ControlDevice: Codable, Equatable {
     var uid: String
     var name: String
@@ -103,6 +114,9 @@ enum ControlRequest: Equatable {
     /// `holdSeconds` only with `muted == false`: a push-to-talk lease (`InputHold`). `holdID`
     /// (only with `holdSeconds`) names the press: the same id renews, a larger one is a new press.
     case inputSetMuted(muted: Bool, holdSeconds: Double?, holdID: Int? = nil)
+    /// Starts or renews this connection's spectrum lease (0 < seconds ≤ 10).
+    case spectrumStart(appID: String, leaseSeconds: Double)
+    case spectrumStop
 
     /// The request's wire `type`, echoed in the reply.
     var type: String {
@@ -119,6 +133,8 @@ enum ControlRequest: Equatable {
         case .subscribe: return "subscribe"
         case .inputGet: return "input.get"
         case .inputSetMuted: return "input.setMuted"
+        case .spectrumStart: return "spectrum.start"
+        case .spectrumStop: return "spectrum.stop"
         }
     }
 
@@ -173,6 +189,7 @@ enum ControlRequest: Equatable {
     private struct MutedBody: Decodable { var muted: Bool }
     private struct SubscribeBody: Decodable { var topics: [String] }
     private struct InputMutedBody: Decodable { var muted: Bool; var holdSeconds: Double?; var holdID: Int? }
+    private struct SpectrumBody: Decodable { var appID: String; var leaseSeconds: Double }
 
     /// Reads one line (without the newline). Never throws: a bad line becomes `bad_message`.
     static func parse(_ line: Data) -> Parsed {
@@ -215,6 +232,13 @@ enum ControlRequest: Equatable {
                 }
                 return .inputSetMuted(muted: b.muted, holdSeconds: b.holdSeconds, holdID: b.holdID)
             }
+        case "spectrum.start":
+            request = body(SpectrumBody.self).flatMap { b in
+                guard isShort(b.appID), b.leaseSeconds.isFinite, b.leaseSeconds > 0,
+                      b.leaseSeconds <= SpectrumLeases.maxSeconds else { return nil }
+                return .spectrumStart(appID: b.appID, leaseSeconds: b.leaseSeconds)
+            }
+        case "spectrum.stop": request = noBody() ? .spectrumStop : nil
         case "app.setVolume":
             request = body(AppVolumeBody.self).flatMap { b in
                 guard isShort(b.appID), b.volume.isFinite else { return nil }
@@ -278,6 +302,12 @@ enum ControlReply {
     struct InputBody: Encodable, Equatable { var input: ControlInput }
     struct TopicsBody: Encodable, Equatable { var topics: [ControlTopic] }
     struct ErrorBody: Encodable, Equatable { var code: ControlErrorCode }
+    struct SpectrumBody: Encodable, Equatable { var spectrum: ControlSpectrum }
+    struct EmptyBody: Encodable, Equatable {}
+    struct SpectrumFrameBody: Encodable, Equatable {
+        var appID: String
+        var levels: [UInt8]
+    }
 
     /// One JSON object plus the newline.
     static func line<Body: Encodable>(type: String, re: Int?, body: Body) -> Data {

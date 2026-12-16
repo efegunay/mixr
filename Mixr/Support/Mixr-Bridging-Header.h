@@ -27,4 +27,14 @@ static inline void mixr_atomic_increment_long(long *value) {
     __atomic_fetch_add(value, 1, __ATOMIC_RELAXED);
 }
 
+// The spectrum ring (`SpectrumRing`): the IO thread writes samples, then publishes the new count
+// with release; the reader loads the count with acquire, so the samples before it are visible.
+static inline long mixr_atomic_load_long_acquire(const long *value) {
+    return __atomic_load_n(value, __ATOMIC_ACQUIRE);
+}
+
+static inline void mixr_atomic_store_long_release(long *value, long newValue) {
+    __atomic_store_n(value, newValue, __ATOMIC_RELEASE);
+}
+
 #endif
