@@ -118,10 +118,13 @@ final class SpectrumTests: XCTestCase {
     }
 
     func testOlderTargetsSayNotSupported() throws {
-        let session = ControlSession(target: FakeTarget(), serverName: "Mixr/test")
+        // The session holds its target weakly: keep it alive for the test.
+        let target = FakeTarget()
+        let session = ControlSession(target: target, serverName: "Mixr/test")
         _ = session.handle(line(#"{"type":"hello","id":1,"body":{"api":{"min":1,"max":1}}}"#))
         let reply = session.handle(line(#"{"type":"spectrum.start","id":2,"body":{"appID":"a","leaseSeconds":5}}"#))
-        XCTAssertEqual((try object(reply.lines[0])["body"] as? [String: Any])?["code"] as? String, "not_supported")
+        let first = try XCTUnwrap(reply.lines.first)
+        XCTAssertEqual((try object(first)["body"] as? [String: Any])?["code"] as? String, "not_supported")
     }
 
     func testFrameLineCarriesOnlyLevels() throws {
