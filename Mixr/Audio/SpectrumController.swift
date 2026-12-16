@@ -35,7 +35,8 @@ final class SpectrumController {
             running[app.id] = Running(tap: tap, ring: ring)
             logger.notice("Spectrum on for \(app.name, privacy: .private)")
         }
-        leases.start(session: session, appID: app.id, seconds: leaseSeconds, now: Date())
+        // A floor keeps a start/stop loop from rebuilding the tap many times a second.
+        leases.start(session: session, appID: app.id, seconds: max(leaseSeconds, 0.5), now: Date())
         tidy()
         startTimer()
         return .success(ControlSpectrum(appID: app.id, bands: SpectrumBands.count, lowHz: SpectrumBands.lowHz,
@@ -48,7 +49,7 @@ final class SpectrumController {
         tidy()
     }
 
-    /// Everything off (permission lost, Mixr quitting).
+    /// Everything off (Mixr quitting). A lost permission ends taps at the next failed renewal (<= 10 s).
     func stopAll() {
         leases = SpectrumLeases()
         tidy()
@@ -83,7 +84,8 @@ final class SpectrumController {
         tidy()
         guard let analyzer = analyzer else { return }
         for (appID, run) in running {
-            let rate = run.tap.tapSampleRate > 0 ? run.tap.tapSampleRate : 48000
+            // The ring holds what the IO block saw, at the aggregate's (output's) rate.
+            let rate = run.tap.ioSampleRate > 0 ? run.tap.ioSampleRate : 48000
             guard let levels = analyzer.levels(from: run.ring, sampleRate: rate) else { continue }
             let line = ControlReply.line(type: "spectrum.frame", re: nil,
                                          body: ControlReply.SpectrumFrameBody(appID: appID, levels: levels))

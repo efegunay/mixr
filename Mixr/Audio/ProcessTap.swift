@@ -118,6 +118,8 @@ final class ProcessTap {
     private var tapUUID = UUID()
     private var tapChannelCount = 2
     private(set) var tapSampleRate: Float64 = 0
+    /// The rate the IO block runs at: the output device's (the tap is resampled to it), else the tap's.
+    private(set) var ioSampleRate: Float64 = 0
     /// Whether the sub-tap was created with drift compensation.
     private(set) var driftCompensation = false
 
@@ -167,6 +169,7 @@ final class ProcessTap {
         // compensation only adds periodic sample insert/drop (crackle, per FineTune).
         let tapRate = tapSampleRate
         let outputRate = output.nominalSampleRate ?? 0
+        ioSampleRate = outputRate > 0 ? outputRate : tapRate
         let tapDrift = Self.needsTapDriftCompensation(
             tapRate: tapRate, outputRate: outputRate,
             outputIsBluetooth: output.isBluetoothDevice, outputIsDefault: outputUID == defaultUID
